@@ -69,7 +69,6 @@ pub async fn update_permission(
                     event_subject,
                     auth,
                     target_roles,
-                    &query.category_id,
                     &query.tent_id,
                     Some(&role_id),
                     None,
@@ -92,7 +91,6 @@ pub async fn update_permission(
                     event_subject,
                     auth,
                     target_roles,
-                    &query.category_id,
                     &query.tent_id,
                     None,
                     Some(&actor),
@@ -128,7 +126,6 @@ pub fn update_permission_in_database<'a>(
     event_subject: &State<ReactiveSubject>,
     auth: OneOfInfo<'a>,
     target_roles: Vec<Uuid>,
-    category_id: &Option<Uuid>,
     tent_id: &Option<Uuid>,
     role_id: Option<&Uuid>,
     user_id: Option<&String>,
@@ -162,7 +159,6 @@ pub fn update_permission_in_database<'a>(
                     conn,
                     campsite_id.clone(),
                     bonfire_id.clone(),
-                    category_id.clone(),
                     tent_id.clone(),
                     role_id.cloned(),
                     user_id.cloned(),
@@ -173,7 +169,6 @@ pub fn update_permission_in_database<'a>(
                     executor.clone(),
                     campsite_id.clone(),
                     bonfire_id.clone(),
-                    category_id.clone(),
                     tent_id.clone(),
                     role_id.cloned(),
                     user_id.cloned(),
@@ -196,7 +191,6 @@ pub fn update_permission_in_database<'a>(
         ReactiveSubjectData::CampsitePermissionUpdated {
             campsite_id: campsite_id.clone(),
             bonfire_id: bonfire_id.clone(),
-            category_id: *category_id,
             tent_id: *tent_id,
             user_id: user_id.cloned(),
             role_id: role_id.cloned(),
@@ -211,7 +205,6 @@ pub fn delete_permission(
     conn: &mut DbConnection,
     campsite_id: String,
     bonfire_id: String,
-    category_id: Option<Uuid>,
     tent_id: Option<Uuid>,
     role_id: Option<Uuid>,
     user_id: Option<String>,
@@ -221,7 +214,6 @@ pub fn delete_permission(
             permission::campsite.eq(campsite_id).and(
                 permission::bonfire
                     .eq(bonfire_id)
-                    .and(permission::category.is_not_distinct_from(category_id))
                     .and(permission::tent.is_not_distinct_from(tent_id))
                     .and(permission::role.is_not_distinct_from(role_id))
                     .and(permission::actor.is_not_distinct_from(user_id)),
@@ -236,7 +228,6 @@ pub fn create_or_update_permission(
     created_by: String,
     campsite_id: String,
     bonfire_id: String,
-    category_id: Option<Uuid>,
     tent_id: Option<Uuid>,
     role_id: Option<Uuid>,
     user_id: Option<String>,
@@ -250,7 +241,6 @@ pub fn create_or_update_permission(
             campsite: campsite_id,
             role: role_id,
             actor: user_id,
-            category: category_id,
             tent: tent_id,
             bonfire: bonfire_id,
             permissions: permissions as i64,

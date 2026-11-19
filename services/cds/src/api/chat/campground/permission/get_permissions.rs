@@ -45,7 +45,6 @@ macro_rules! get_scoped_permissions {
                     permission.fetch_roles(),
                     &$campsite.id,
                     $bonfire,
-                    $category,
                     $tent
                 )
                 .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
@@ -57,7 +56,6 @@ macro_rules! get_scoped_permissions {
                 permission::campsite
                     .eq(&$campsite.id)
                     .and(permission::bonfire.eq($bonfire))
-                    .and(permission::category.is_not_distinct_from($category))
                     .and(permission::tent.is_not_distinct_from($tent))
                     .and(
                         permission::role
@@ -128,16 +126,6 @@ pub async fn get_permissions(
                 bonfire: &auth.tent.bonfire,
                 category: auth.tent.category.as_ref(),
                 tent: Some(&auth.tent.id),
-                member: auth.member,
-                non_self: non_self
-            )
-        }
-        OneOfInfo::Category(auth) => {
-            get_scoped_permissions!(
-                campsite: auth.campsite,
-                bonfire: &auth.category.bonfire,
-                category: Some(&auth.category.id),
-                tent: Option::<&Uuid>::None,
                 member: auth.member,
                 non_self: non_self
             )

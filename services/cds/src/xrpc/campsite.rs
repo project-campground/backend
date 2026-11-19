@@ -1,5 +1,5 @@
 use cds_schema::{
-    models::cds::{Actor, Bonfire, Campsite, CampsiteMember, Tent, TentCategory},
+    models::cds::{Actor, Bonfire, Campsite, CampsiteMember, Tent},
     schema::cds::{campsite, campsite_member},
 };
 use diesel::{
@@ -45,14 +45,6 @@ pub struct TentInfo<'a> {
     #[allow(dead_code)]
     pub auth: Authorization<'a>,
 }
-pub struct CategoryInfo<'a> {
-    pub actor: Actor,
-    pub category: TentCategory,
-    pub campsite: Campsite,
-    pub member: CampsiteMember,
-    #[allow(dead_code)]
-    pub auth: Authorization<'a>,
-}
 pub struct BonfireInfo<'a> {
     pub actor: Actor,
     pub bonfire: Bonfire,
@@ -64,35 +56,30 @@ pub struct BonfireInfo<'a> {
 /// Used in permissions where it could be any campsite entity.
 pub enum OneOfInfo<'a> {
     Tent(TentInfo<'a>),
-    Category(CategoryInfo<'a>),
     Bonfire(BonfireInfo<'a>),
 }
 impl<'a> OneOfInfo<'a> {
     pub fn actor_did(&self) -> String {
         match self {
             OneOfInfo::Bonfire(auth) => auth.actor.did.clone(),
-            OneOfInfo::Category(auth) => auth.actor.did.clone(),
             OneOfInfo::Tent(auth) => auth.actor.did.clone(),
         }
     }
     pub fn campsite(&self) -> String {
         match self {
             OneOfInfo::Bonfire(auth) => auth.campsite.id.clone(),
-            OneOfInfo::Category(auth) => auth.campsite.id.clone(),
             OneOfInfo::Tent(auth) => auth.campsite.id.clone(),
         }
     }
     pub fn bonfire_id(&self) -> String {
         match self {
             OneOfInfo::Bonfire(auth) => auth.bonfire.id.clone(),
-            OneOfInfo::Category(auth) => auth.category.bonfire.clone(),
             OneOfInfo::Tent(auth) => auth.tent.bonfire.clone(),
         }
     }
     pub fn member_roles(&self) -> Vec<Option<Uuid>> {
         match self {
             OneOfInfo::Bonfire(auth) => auth.member.roles.clone(),
-            OneOfInfo::Category(auth) => auth.member.roles.clone(),
             OneOfInfo::Tent(auth) => auth.member.roles.clone(),
         }
     }
@@ -278,67 +265,6 @@ where
     }
 }
 #[rocket::async_trait]
-impl<'r, 'a> FromRequest<'r> for CategoryInfo<'a>
-where
-    'r: 'a,
-{
-    type Error = CampsiteError;
-
-    async fn from_request(req: &'r Request<'_>) -> Outcome<Self, Self::Error> {
-        let auth = req.guard::<Authorization>().await.unwrap();
-
-        let actor = try_outcome!(
-            get_actor(auth.client, auth.did_document_storage, &auth.actor_did)
-                .await
-                .outcome(|_| Outcome::Error((Status::Unauthorized, CampsiteError::NotOnInstance)))
-        );
-
-        let category_id = try_outcome!(fetch_uuid_from_req(req, "category_id"));
-
-        let mut conn = establish_connection().unwrap();
-
-        let category = try_outcome!(
-            crate::schema::cds::tent_category::table
-                .filter(crate::schema::cds::tent_category::id.eq(category_id))
-                .first::<TentCategory>(&mut conn)
-                .outcome(|err| match err {
-                    NotFound => Outcome::Error((Status::NotFound, CampsiteError::NoSuchCampsite)),
-                    _ => Outcome::Error((
-                        Status::InternalServerError,
-                        CampsiteError::InternalServerError
-                    )),
-                })
-        );
-
-        // Not in the campsite to view that. It also confirms existence of campsite
-        if !actor.campsites.contains(&Some(category.campsite.clone())) {
-            return Outcome::Error((Status::Forbidden, CampsiteError::CannotView));
-        }
-
-        let (campsite, member) = try_outcome!(
-            get_campsite_and_member_from_db(&category.campsite, &actor.did).outcome(|err| {
-                match err {
-                    XRPCError::NotFound => {
-                        Outcome::Error((Status::NotFound, CampsiteError::NoSuchCampsite))
-                    }
-                    _ => Outcome::Error((
-                        Status::InternalServerError,
-                        CampsiteError::InternalServerError,
-                    )),
-                }
-            })
-        );
-
-        rocket::outcome::Outcome::Success(CategoryInfo {
-            campsite,
-            member,
-            actor,
-            category,
-            auth,
-        })
-    }
-}
-#[rocket::async_trait]
 impl<'r, 'a> FromRequest<'r> for BonfireInfo<'a>
 where
     'r: 'a,
@@ -423,10 +349,6 @@ where
             BonfireInfo::from_request(req)
                 .await
                 .map(|x| OneOfInfo::Bonfire(x))
-        } else if queries.contains(&"category_id") {
-            CategoryInfo::from_request(req)
-                .await
-                .map(|x| OneOfInfo::Category(x))
         } else if queries.contains(&"tent_id") {
             TentInfo::from_request(req)
                 .await

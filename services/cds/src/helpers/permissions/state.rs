@@ -87,15 +87,8 @@ impl PermissionState {
             PermissionState::Inherit(missing)
         }
     }
-    pub fn from_three_level(
-        bonfire: &u64,
-        category: &u64,
-        tent: &u64,
-        flag: u32,
-    ) -> PermissionState {
-        Self::from(tent, flag).map_inherit(|flag| {
-            Self::from(category, flag).map_inherit(|flag| Self::from(bonfire, flag))
-        })
+    pub fn from_tent_level(bonfire: &u64, tent: &u64, flag: u32) -> PermissionState {
+        Self::from(tent, flag).map_inherit(|flag| Self::from(bonfire, flag))
     }
     pub fn is_allowed(&self) -> bool {
         *self == PermissionState::Allowed

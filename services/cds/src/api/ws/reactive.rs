@@ -47,13 +47,11 @@ lazy_static! {
     pub static ref MEMBER_PERMS_DEFAULT: CampsiteMemberPermissions = CampsiteMemberPermissions {
         roles: 0,
         bonfires: HashMap::new(),
-        categories: HashMap::new(),
         tents: HashMap::new(),
     };
     pub static ref OWNER_PERMS_DEFAULT: CampsiteMemberPermissions = CampsiteMemberPermissions {
         roles: PermissionFlag::MAX,
         bonfires: HashMap::new(),
-        categories: HashMap::new(),
         tents: HashMap::new(),
     };
 }
@@ -225,24 +223,12 @@ pub async fn on_reactive_data(
                     // How many to update at all (will be used for bonfire update counting)
                     count(permission::id),
                     // What bonfires to update
-                    array_agg(permission::bonfire).window_filter(
-                        permission::category
-                            .is_null()
-                            .and(permission::tent.is_null()),
-                    ),
-                    // What categories to update
-                    array_agg(permission::category.assume_not_null())
-                        .window_filter(permission::category.is_not_null()),
+                    array_agg(permission::bonfire).window_filter(permission::tent.is_null()),
                     // What tents to update
                     array_agg(permission::tent.assume_not_null())
                         .window_filter(permission::tent.is_not_null()),
                 ))
-                .first::<(
-                    i64,
-                    Option<Vec<String>>,
-                    Option<Vec<Uuid>>,
-                    Option<Vec<Uuid>>,
-                )>(&mut conn)
+                .first::<(i64, Option<Vec<String>>, Option<Vec<Uuid>>)>(&mut conn)
                 .map_err(handle_all_db_errors);
 
             // No permissions to redo
@@ -255,8 +241,7 @@ pub async fn on_reactive_data(
                 return WebSocketOutput::BinaryData(binary);
             }
 
-            let (_, bonfires_to_update, categories_to_update, tents_to_update) =
-                new_permissions_to_update.unwrap();
+            let (_, bonfires_to_update, tents_to_update) = new_permissions_to_update.unwrap();
 
             if let Ok(new_perms) = update_ws_permissions(
                 &campsite_id,
@@ -264,7 +249,6 @@ pub async fn on_reactive_data(
                 permissions,
                 permissions_are_empty,
                 bonfires_to_update.unwrap_or(vec![]),
-                categories_to_update.unwrap_or(vec![]),
                 tents_to_update.unwrap_or(vec![]),
             )
             .await
@@ -277,7 +261,6 @@ pub async fn on_reactive_data(
         ReactiveSubjectData::CampsitePermissionUpdated {
             campsite_id,
             bonfire_id,
-            category_id,
             tent_id,
             user_id,
             role_id,
@@ -297,7 +280,6 @@ pub async fn on_reactive_data(
             let permissions_result = &fetch_only_specific_permissions(
                 &campsite_id,
                 &bonfire_id,
-                category_id,
                 tent_id,
                 &ws_actor,
                 &current_membership.clone().map_or(vec![], |x| {
@@ -323,15 +305,12 @@ pub async fn on_reactive_data(
                 .aggregate_permissions();
 
             // Only update member's permissions in that place, not the whole campsite
-            match (category_id, tent_id) {
-                (Some(category_id), None) => {
-                    permissions.categories.insert(category_id, aggregated);
-                }
-                (Some(_), Some(tent_id)) | (None, Some(tent_id)) => {
-                    permissions.tents.insert(tent_id, aggregated);
-                }
-                _ => {
+            match tent_id {
+                None => {
                     permissions.bonfires.insert(bonfire_id, aggregated);
+                }
+                Some(tent_id) => {
+                    permissions.tents.insert(tent_id, aggregated);
                 }
             }
 
@@ -388,51 +367,10 @@ pub async fn on_reactive_data(
 
             WebSocketOutput::BinaryData(binary)
         }
-        // Category updated, etc.
-        ReactiveSubjectData::Category {
-            campsite_id,
-            bonfire_id,
-            category_id,
-            binary,
-            deleted,
-        } => {
-            // Could be used in observer .filter, but borrowing could be less intuitive
-            if current_campsite.clone().map_or(true, |current_campsite| {
-                current_campsite != campsite_id.clone()
-            }) {
-                return WebSocketOutput::Ignore;
-            }
-
-            // Permission check to not have non-mod members see events from mod-only bonfire
-            let category_permissions = PermissionState::from_optional(
-                permissions.categories.get(&category_id),
-                PermissionFlag::VIEW_CONTENT,
-            )
-            .map_inherit(|_value| {
-                PermissionState::from_optional(
-                    permissions.bonfires.get(&bonfire_id),
-                    PermissionFlag::VIEW_CONTENT,
-                )
-                .map_inherit(|_value| {
-                    PermissionState::from_role(&permissions.roles, PermissionFlag::VIEW_CONTENT)
-                })
-            });
-            // To no longer track it
-            if deleted {
-                permissions.categories.remove(&category_id);
-            }
-
-            if !category_permissions.is_allowed() {
-                return WebSocketOutput::Ignore;
-            }
-
-            WebSocketOutput::BinaryData(binary)
-        }
         // Tent updated, message created etc.
         ReactiveSubjectData::Tent {
             campsite_id,
             bonfire_id,
-            category_id,
             tent_id,
             binary,
             deleted,
@@ -451,19 +389,11 @@ pub async fn on_reactive_data(
             )
             .map_inherit(|_value| {
                 PermissionState::from_optional(
-                    category_id
-                        .map(|x| permissions.categories.get(&x))
-                        .flatten(),
+                    permissions.bonfires.get(&bonfire_id),
                     PermissionFlag::VIEW_CONTENT,
                 )
                 .map_inherit(|_value| {
-                    PermissionState::from_optional(
-                        permissions.bonfires.get(&bonfire_id),
-                        PermissionFlag::VIEW_CONTENT,
-                    )
-                    .map_inherit(|_value| {
-                        PermissionState::from_role(&permissions.roles, PermissionFlag::VIEW_CONTENT)
-                    })
+                    PermissionState::from_role(&permissions.roles, PermissionFlag::VIEW_CONTENT)
                 })
             });
 

@@ -21,7 +21,6 @@ pub async fn get_tent(auth: TentInfo<'_>, tent_id: &str) -> Result<Json<TentView
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                auth.tent.category.as_ref(),
                 Some(&auth.tent.id)
             )
             .has_permissions(PermissionFlag::VIEW_CONTENT))?

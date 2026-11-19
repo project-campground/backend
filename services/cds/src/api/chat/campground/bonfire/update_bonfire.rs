@@ -86,7 +86,6 @@ pub async fn update_bonfire<'a>(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 bonfire_id,
-                None,
                 None
             )
             .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_BONFIRES))?

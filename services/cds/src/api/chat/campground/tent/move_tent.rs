@@ -1,8 +1,8 @@
 use campground_lexicon::chat::campground::tent::TentViewBasic;
 use cds_schema::{models::cds::Tent, schema::cds};
 use chrono::Utc;
-use diesel::QueryDsl;
-use diesel::{BoolExpressionMethods, Connection, ExpressionMethods, RunQueryDsl, sql_types::Bool};
+use diesel::{BoolExpressionMethods, Connection, ExpressionMethods, RunQueryDsl};
+use diesel::{PgExpressionMethods, QueryDsl};
 use rocket::{State, serde::json::Json};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -11,7 +11,7 @@ use crate::helpers::permissions::check::{
     PermissionCheck, PermissionCheckTestable, scoped_permission,
 };
 use crate::{
-    api::chat::campground::tent::util::{check_bonfire_existence, check_category_existence},
+    api::chat::campground::tent::util::{check_bonfire_existence, check_parent_existence},
     database::{DbConnection, establish_connection},
     expect_permission,
     helpers::{api::handle_all_db_errors, permissions::PermissionFlag, ws::event_next_tent},
@@ -34,8 +34,8 @@ pub enum MoveTentBody {
         position: i32,
     },
     #[serde(rename_all = "camelCase")]
-    ToCategory {
-        category_id: String,
+    ToParent {
+        parent_id: String,
         position: i32,
     },
     ToPosition {
@@ -58,7 +58,6 @@ pub async fn move_tent(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                auth.tent.category.as_ref(),
                 Some(&auth.tent.id)
             )
             .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
@@ -69,10 +68,10 @@ pub async fn move_tent(
             bonfire_id,
             position,
         } => move_tent_to_bonfire(auth, event_subject, bonfire_id, position).await,
-        MoveTentBody::ToCategory {
-            category_id,
+        MoveTentBody::ToParent {
+            parent_id,
             position,
-        } => move_tent_to_category(auth, event_subject, category_id, position).await,
+        } => move_tent_to_parent(auth, event_subject, parent_id, position).await,
         MoveTentBody::ToPosition { position } => {
             move_tent_to_pos(auth, event_subject, position).await
         }
@@ -106,7 +105,7 @@ async fn move_tent_to_pos(
             &mut conn,
             &auth,
             &auth.tent.bonfire,
-            auth.tent.category,
+            auth.tent.parent,
             position,
         )?,
     )
@@ -134,29 +133,33 @@ async fn move_tent_to_bonfire(
     )
 }
 
-async fn move_tent_to_category(
+async fn move_tent_to_parent(
     auth: TentInfo<'_>,
     event_subject: &State<ReactiveSubject>,
-    category_id: String,
+    parent_id: String,
     position: i32,
 ) -> Result<Json<TentViewBasic>, XRPCError> {
-    let category_id = if category_id == "" {
+    let parent_id = if parent_id == "" {
         None
     } else {
-        Some(uuid::Uuid::parse_str(&category_id).map_err(|_| {
+        Some(uuid::Uuid::parse_str(&parent_id).map_err(|_| {
             XRPCError::BadRequest("Invalid UUID format for category_id".to_string())
         })?)
     };
 
     // Maybe a client had failed checked
-    if category_id == auth.tent.category {
+    if parent_id == auth.tent.parent {
         return Ok(Json(tent_view_basic(&auth.tent)));
+    } else if parent_id == Some(auth.tent.id) {
+        return Err(XRPCError::BadRequest(
+            "Cannot set tent as its own parent or descendant".to_string(),
+        ));
     }
 
     let mut conn = establish_connection().unwrap();
 
-    let result = (if let Some(category_id) = category_id {
-        move_tent_to_specified_category(&mut conn, &auth, category_id, position)
+    let result = (if let Some(parent_id) = parent_id {
+        move_tent_to_specified_parent(&mut conn, &auth, parent_id, position)
     } else {
         set_tent_pos_unchecked(&mut conn, &auth, &auth.tent.bonfire, None, position)
     })?;
@@ -164,26 +167,26 @@ async fn move_tent_to_category(
     handle_moved_tents(&auth, event_subject, result)
 }
 
-fn move_tent_to_specified_category(
+fn move_tent_to_specified_parent(
     conn: &mut DbConnection,
     auth: &TentInfo<'_>,
-    category_id: Uuid,
+    parent_id: Uuid,
     position: i32,
 ) -> Result<(Vec<Tent>, Vec<(Uuid, i32)>), XRPCError> {
-    let new_bonfire = check_category_existence(conn, &auth.campsite, &auth.member, category_id)?;
+    let new_bonfire = check_parent_existence(conn, &auth.campsite, &auth.member, parent_id)?;
 
-    set_tent_pos_unchecked(conn, &auth, &new_bonfire, Some(category_id), position)
+    set_tent_pos_unchecked(conn, &auth, &new_bonfire, Some(parent_id), position)
 }
 
 fn set_tent_pos_unchecked(
     conn: &mut DbConnection,
     auth: &TentInfo<'_>,
     bonfire_id: &str,
-    category_id: Option<Uuid>,
+    parent_id: Option<Uuid>,
     position: i32,
 ) -> Result<(Vec<Tent>, Vec<(Uuid, i32)>), XRPCError> {
     conn.transaction(|conn| {
-        let also_moved = make_room_for_tent(conn, &auth.tent.bonfire, category_id, position)?;
+        let also_moved = make_room_for_tent(conn, &auth.tent.bonfire, parent_id, position)?;
 
         let current_date = Utc::now().naive_utc();
 
@@ -193,7 +196,7 @@ fn set_tent_pos_unchecked(
                 .set((
                     // All the new settings
                     cds::tent::priority.eq(position),
-                    cds::tent::category.eq(category_id),
+                    cds::tent::parent.eq(parent_id),
                     cds::tent::bonfire.eq(bonfire_id),
                     // Mandatory
                     cds::tent::updated_at.eq(current_date),
@@ -209,7 +212,7 @@ fn set_tent_pos_unchecked(
 fn make_room_for_tent(
     conn: &mut DbConnection,
     bonfire_id: &str,
-    category_id: Option<Uuid>,
+    parent_id: Option<Uuid>,
     position: i32,
 ) -> Result<Vec<(Uuid, i32)>, diesel::result::Error> {
     use diesel::sql_types::BigInt;
@@ -224,10 +227,8 @@ fn make_room_for_tent(
             // Only see if there are tents in the same position AND category
             // It doesn't affect how it appears if it's in different category
             .and(
-                cds::tent::category
-                    .is_null()
-                    .and::<bool, Bool>(category_id == None)
-                    .or(cds::tent::category.eq(category_id)),
+                cds::tent::parent
+                    .is_not_distinct_from(parent_id),
             );
         conn,
         position

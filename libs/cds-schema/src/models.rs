@@ -288,7 +288,6 @@ pub mod cds {
         pub actor: Option<String>,
 
         pub bonfire: String,
-        pub category: Option<Uuid>,
         pub tent: Option<Uuid>,
 
         pub created_by: String,
@@ -351,40 +350,6 @@ pub mod cds {
         Deserialize,
     )]
     #[diesel(primary_key(id))]
-    #[diesel(table_name = crate::schema::cds::tent_category)]
-    #[diesel(check_for_backend(diesel::pg::Pg))]
-    #[serde(rename_all = "camelCase")]
-    pub struct TentCategory {
-        pub id: Uuid,
-
-        pub campsite: String,
-        pub bonfire: String,
-
-        pub name: String,
-        pub description: String,
-
-        pub priority: i32,
-        pub created_by: String,
-        pub created_at: NaiveDateTime,
-
-        pub updated_by: String,
-        pub updated_at: NaiveDateTime,
-    }
-
-    #[derive(
-        Queryable,
-        Identifiable,
-        Insertable,
-        AsChangeset,
-        Selectable,
-        Clone,
-        Debug,
-        PartialEq,
-        Default,
-        Serialize,
-        Deserialize,
-    )]
-    #[diesel(primary_key(id))]
     #[diesel(table_name = crate::schema::cds::tent)]
     #[diesel(check_for_backend(diesel::pg::Pg))]
     #[serde(rename_all = "camelCase")]
@@ -393,12 +358,11 @@ pub mod cds {
 
         pub campsite: String,
         pub bonfire: String,
-        pub category: Option<Uuid>,
+        pub parent: Option<Uuid>,
 
         pub name: String,
         #[diesel(column_name = type_)]
-        pub r#type: i16,
-        pub view_type: i16,
+        pub r#type: String,
         pub description: String,
 
         pub priority: i32,

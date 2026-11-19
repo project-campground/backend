@@ -1,4 +1,7 @@
-use cds_schema::models::cds::{Bonfire, Campsite, CampsiteMember, TentCategory};
+use cds_schema::{
+    models::cds::{Bonfire, Campsite, CampsiteMember},
+    schema,
+};
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl, RunQueryDsl};
 use uuid::Uuid;
 
@@ -43,7 +46,6 @@ pub fn check_bonfire_existence(
                 permission.fetch_roles(),
                 &campsite.id,
                 &moved_bonfire_id,
-                None,
                 None
             )
             .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
@@ -52,15 +54,16 @@ pub fn check_bonfire_existence(
     return Ok(());
 }
 
-pub fn check_category_existence(
+pub fn check_parent_existence(
     conn: &mut DbConnection,
     campsite: &Campsite,
     member: &CampsiteMember,
-    category_id: Uuid,
+    parent_id: Uuid,
 ) -> Result<String, XRPCError> {
-    let tent_categories = &crate::schema::cds::tent_category::table
-        .filter(crate::schema::cds::tent_category::id.eq(category_id))
-        .load::<TentCategory>(conn)
+    let tent_categories = &crate::schema::cds::tent::table
+        .filter(crate::schema::cds::tent::id.eq(parent_id))
+        .select((schema::cds::tent::campsite, schema::cds::tent::bonfire))
+        .load::<(String, String)>(conn)
         .map_err(handle_select_first_error)?;
 
     if tent_categories.len() == 0 {
@@ -70,7 +73,7 @@ pub fn check_category_existence(
     let tent_category = tent_categories.first().unwrap();
 
     // Can't move tent out of campsite
-    if tent_category.campsite != campsite.id {
+    if tent_category.0 != campsite.id {
         return Err(XRPCError::NotFound);
     }
 
@@ -81,14 +84,13 @@ pub fn check_category_existence(
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
                 &campsite.id,
-                &tent_category.bonfire,
-                Some(&category_id),
-                None
+                &tent_category.1,
+                Some(&parent_id)
             )
             .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
     );
 
-    return Ok(tent_category.bonfire.clone());
+    return Ok(tent_category.1.clone());
 }
 
 #[macro_export]

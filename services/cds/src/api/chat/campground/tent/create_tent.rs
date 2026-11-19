@@ -13,11 +13,12 @@ use crate::{
     database::{establish_connection, messages::system_message, profiles::get_profile_from_actor},
     expect_permission,
     helpers::{
-        api::handle_select_first_error,
+        api::{handle_all_db_errors, handle_select_first_error},
         permissions::{
             PermissionFlag,
             check::{PermissionCheck, PermissionCheckTestable, scoped_permission},
         },
+        tent::TentType,
         ws::{event_next_campsite, event_next_tent},
     },
     realtime::data::ReactiveSubject,
@@ -33,9 +34,8 @@ use crate::{
 pub struct CreateTentBody {
     name: String,
     description: String,
-    category_id: Option<String>,
-    r#type: i16,
-    view_type: i16,
+    parent_id: Option<String>,
+    r#type: String,
     position: i32,
 }
 
@@ -59,22 +59,17 @@ pub async fn create_tent(
         return Err(XRPCError::BadRequest(
             "Expected 'description' property to have a string of up to 200 characters".to_string(),
         ));
-    } else if inner_body.r#type != 0 {
+    } else if inner_body.r#type.len() < 4 || inner_body.r#type.split('.').count() != 4 {
         return Err(XRPCError::BadRequest(
-            "Invalid type. Expected only 0, as other types do not exist yet.".to_string(),
-        ));
-    } else if inner_body.view_type != 0 {
-        return Err(XRPCError::BadRequest(
-            "Invalid view type. Expected only 0, as for this type other view types do not exist."
-                .to_string(),
+            "Invalid type. Expected NSID string with 4 identifiers in the path.".to_string(),
         ));
     }
 
-    let category_id = if inner_body.category_id.is_none() {
+    let parent_id = if inner_body.parent_id.is_none() {
         None
     } else {
         Some(
-            Uuid::try_parse(inner_body.category_id.clone().unwrap().as_str()).map_err(|_| {
+            Uuid::try_parse(inner_body.parent_id.clone().unwrap().as_str()).map_err(|_| {
                 XRPCError::BadRequest("Invalid category_id UUID format".to_string())
             })?,
         )
@@ -95,7 +90,7 @@ pub async fn create_tent(
         .filter(crate::schema::cds::tent::campsite.eq(campsite_id))
         .count()
         .first::<i64>(&mut conn)
-        .expect("Error loading bonfires");
+        .map_err(handle_all_db_errors)?;
 
     if existing_tent_count >= 200 {
         return Err(XRPCError::Forbidden(
@@ -110,7 +105,6 @@ pub async fn create_tent(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 bonfire_id,
-                category_id.as_ref(),
                 None
             )
             .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
@@ -123,11 +117,10 @@ pub async fn create_tent(
             id: Uuid::new_v4(),
             campsite: campsite_id.to_string(),
             bonfire: bonfire_id.to_string(),
-            category: category_id,
+            parent: parent_id,
             name: inner_body.name.clone(),
             description: inner_body.description.clone(),
-            r#type: inner_body.r#type,
-            view_type: inner_body.view_type,
+            r#type: TentType::to_database(&inner_body.r#type).to_string(),
             priority: inner_body.position,
             created_by: auth.actor.did.clone(),
             created_at: current_date,

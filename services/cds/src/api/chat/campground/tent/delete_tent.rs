@@ -1,6 +1,6 @@
 #![allow(unused_variables)]
 use campground_lexicon::chat::campground::tent::TentViewBasic;
-use cds_schema::schema::cds::{permission, tent, tent_message};
+use cds_schema::schema::cds::tent;
 use diesel::{Connection, ExpressionMethods, RunQueryDsl};
 use rocket::{State, serde::json::Json};
 
@@ -33,7 +33,6 @@ pub async fn delete_tent(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                auth.tent.category.as_ref(),
                 Some(&auth.tent.id)
             )
             .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
@@ -43,12 +42,6 @@ pub async fn delete_tent(
     conn.transaction(|conn| {
         diesel::delete(tent::table)
             .filter(tent::id.eq(auth.tent.id))
-            .execute(conn)?;
-        diesel::delete(permission::table)
-            .filter(permission::tent.eq(auth.tent.id))
-            .execute(conn)?;
-        diesel::delete(tent_message::table)
-            .filter(tent_message::id.eq(auth.tent.id))
             .execute(conn)
     })
     .map_err(handle_all_db_errors)?;

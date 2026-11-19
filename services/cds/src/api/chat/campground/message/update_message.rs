@@ -57,13 +57,6 @@ pub async fn update_message(
         .await
         .map_err(|_| XRPCError::Unauthorized)?;
 
-    // Invalid type
-    if auth.tent.r#type != 0 {
-        return Err(XRPCError::BadRequest(
-            "This tent type does not support messages".to_string(),
-        ));
-    }
-
     let msg_id_uuid = Uuid::try_parse(message_id)
         .map_err(|_| XRPCError::BadRequest("Expected 'id' query to be a valid UUID".to_string()))?;
     let msg = &tent_message::table
@@ -101,7 +94,6 @@ pub async fn update_message(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                auth.tent.category.as_ref(),
                 Some(&auth.tent.id)
             )
             .has_permissions(PermissionFlag::CREATE_CONTENT))?

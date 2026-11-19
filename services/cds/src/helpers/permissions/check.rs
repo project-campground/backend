@@ -104,14 +104,12 @@ pub fn scoped_permission<T: PermissionCheckWithRoles>(
     perm: T,
     campsite: &str,
     bonfire: &str,
-    category: Option<&Uuid>,
     tent: Option<&Uuid>,
 ) -> PermissionCheckScoped<T> {
     PermissionCheckScoped {
         with_roles: perm,
         campsite: campsite.to_string(),
         bonfire: bonfire.to_string(),
-        category: category.cloned(),
         tent: tent.cloned(),
     }
 }
@@ -147,7 +145,6 @@ pub struct PermissionCheckScoped<T: PermissionCheckWithRoles> {
     pub with_roles: T,
     pub campsite: String,
     pub bonfire: String,
-    pub category: Option<Uuid>,
     pub tent: Option<Uuid>,
 }
 impl<T: PermissionCheckWithRoles> PermissionCheckScoped<T> {
@@ -155,7 +152,6 @@ impl<T: PermissionCheckWithRoles> PermissionCheckScoped<T> {
         let perms_vec = fetch_leveled_permissions(
             &self.campsite,
             &self.bonfire,
-            self.category,
             self.tent,
             self.with_roles.get_actor(),
             self.with_roles.get_roles(),
@@ -165,19 +161,12 @@ impl<T: PermissionCheckWithRoles> PermissionCheckScoped<T> {
 
         let tent_level_perms = perms
             .clone()
-            .filter(|x| x.1.is_some())
-            .aggregate_permissions();
-        let category_level_perms = perms
-            .clone()
             .filter(|x| x.0.is_some())
             .aggregate_permissions();
-        let bonfire_level_perms = perms
-            .filter(|x| x.0.is_none() && x.1.is_none())
-            .aggregate_permissions();
+        let bonfire_level_perms = perms.filter(|x| x.0.is_none()).aggregate_permissions();
 
-        Ok(PermissionState::from_three_level(
+        Ok(PermissionState::from_tent_level(
             &bonfire_level_perms,
-            &category_level_perms,
             &tent_level_perms,
             flags,
         ))

@@ -37,7 +37,6 @@ use crate::{
 pub struct UpdateTentBody<'a> {
     name: Option<&'a str>,
     description: Option<&'a str>,
-    view_type: Option<i16>,
 }
 
 #[post("/xrpc/chat.campground.tent.updateTent?<tent_id>", data = "<body>")]
@@ -48,10 +47,7 @@ pub async fn update_tent<'a>(
     body: Json<UpdateTentBody<'a>>,
 ) -> Result<Json<TentViewBasic>> {
     let inner_body = &body.into_inner();
-    if inner_body.name.is_none()
-        && inner_body.description.is_none()
-        && inner_body.view_type.is_none()
-    {
+    if inner_body.name.is_none() && inner_body.description.is_none() {
         return Err(XRPCError::BadRequest(
             "Expected at least one property in the body".to_string(),
         ));
@@ -71,11 +67,8 @@ pub async fn update_tent<'a>(
         return Err(XRPCError::BadRequest(
             "Expected 'description' property to have a string of up to 200 characters".to_string(),
         ));
-    } else if inner_body.view_type.clone().map_or(false, |x| x != 0) {
-        return Err(XRPCError::BadRequest(
-            "Expected 'view_type' property to be 0".to_string(),
-        ));
     }
+
     expect_permission!(
         PermissionCheck::member(&auth.member)
             .is_owner(&auth.campsite)
@@ -83,7 +76,6 @@ pub async fn update_tent<'a>(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                auth.tent.category.as_ref(),
                 Some(&auth.tent.id)
             )
             .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
@@ -107,7 +99,6 @@ pub async fn update_tent<'a>(
                 .description
                 .clone()
                 .unwrap_or(&auth.tent.description)),
-            cds::tent::view_type.eq(inner_body.view_type.clone().unwrap_or(auth.tent.view_type)),
             // Mandatory
             cds::tent::updated_at.eq(current_date),
             cds::tent::updated_by.eq(&actor.did),

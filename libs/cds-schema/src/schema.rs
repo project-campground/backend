@@ -87,7 +87,6 @@ pub mod cds {
             role -> Nullable<Uuid>,
             actor -> Nullable<Varchar>,
             bonfire -> Varchar,
-            category -> Nullable<Uuid>,
             tent -> Nullable<Uuid>,
             created_by -> Varchar,
             created_at -> Timestamp,
@@ -152,26 +151,10 @@ pub mod cds {
             id -> Uuid,
             campsite -> Varchar,
             bonfire -> Varchar,
-            category -> Nullable<Uuid>,
+            parent -> Nullable<Uuid>,
             name -> Varchar,
             #[sql_name = "type"]
-            type_ -> Int2,
-            view_type -> Int2,
-            description -> Varchar,
-            priority -> Int4,
-            created_by -> Varchar,
-            created_at -> Timestamp,
-            updated_by -> Varchar,
-            updated_at -> Timestamp,
-        }
-    }
-
-    diesel::table! {
-        cds.tent_category (id) {
-            id -> Uuid,
-            campsite -> Varchar,
-            bonfire -> Varchar,
-            name -> Varchar,
+            type_ -> Varchar,
             description -> Varchar,
             priority -> Int4,
             created_by -> Varchar,
@@ -204,11 +187,9 @@ pub mod cds {
     diesel::joinable!(permission -> bonfire (bonfire));
     diesel::joinable!(permission -> campsite (campsite));
     diesel::joinable!(permission -> tent (tent));
-    diesel::joinable!(permission -> tent_category (category));
     diesel::joinable!(role -> campsite (campsite));
     diesel::joinable!(tent -> bonfire (bonfire));
     diesel::joinable!(tent -> campsite (campsite));
-    diesel::joinable!(tent_category -> campsite (campsite));
     diesel::joinable!(tent_message -> tent (tent));
 
     diesel::allow_tables_to_appear_in_same_query!(
@@ -223,7 +204,6 @@ pub mod cds {
         profile_post,
         role,
         tent,
-        tent_category,
         tent_message,
     );
 }

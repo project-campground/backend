@@ -161,11 +161,7 @@ fn get_bonfire_perms(
                         .or(permission::actor.eq(actor)),
                 )
                 // Where
-                .and(
-                    permission::tent
-                        .is_null()
-                        .and(permission::category.is_null()),
-                ),
+                .and(permission::tent.is_null()),
         )
         // Reduce required parsing
         .select((

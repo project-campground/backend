@@ -58,12 +58,6 @@ pub async fn create_message<'a>(
         .await
         .map_err(|_| XRPCError::Unauthorized)?;
 
-    if auth.tent.r#type != 0 {
-        return Err(XRPCError::BadRequest(
-            "This tent type does not support messages".to_string(),
-        ));
-    }
-
     let replies = body.replies.clone().unwrap_or(vec![]);
 
     if replies.len() > 5 {
@@ -90,7 +84,6 @@ pub async fn create_message<'a>(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                auth.tent.category.as_ref(),
                 Some(&auth.tent.id)
             )
             .has_permissions(PermissionFlag::CREATE_CONTENT | PermissionFlag::VIEW_CONTENT))?

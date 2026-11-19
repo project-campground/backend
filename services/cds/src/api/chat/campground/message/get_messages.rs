@@ -49,20 +49,12 @@ pub async fn get_messages(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                auth.tent.category.as_ref(),
                 Some(&auth.tent.id)
             )
             .has_permissions(PermissionFlag::VIEW_CONTENT))?
     );
 
     let mut conn = establish_connection().unwrap();
-
-    // Not in the campsite to view that
-    if auth.tent.r#type != 0 {
-        return Err(XRPCError::BadRequest(
-            "Cannot get messages of non-text tents".to_string(),
-        ));
-    }
 
     let message_queries: Vec<(
         TentMessage,

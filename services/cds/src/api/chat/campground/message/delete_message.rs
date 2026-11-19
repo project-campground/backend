@@ -40,12 +40,6 @@ pub async fn delete_message(
 ) -> Result<Json<MessageViewBasic>> {
     let mut conn = establish_connection().unwrap();
 
-    if auth.tent.r#type != 0 {
-        return Err(XRPCError::BadRequest(
-            "This tent type does not support messages".to_string(),
-        ));
-    }
-
     let msg_id_uuid = Uuid::try_parse(message_id)
         .map_err(|_| XRPCError::BadRequest("Expected 'id' query to be a valid UUID".to_string()))?;
     let msg = &tent_message::table
@@ -82,7 +76,6 @@ pub async fn delete_message(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                auth.tent.category.as_ref(),
                 Some(&auth.tent.id)
             )
             .has_permissions(required_perms))?

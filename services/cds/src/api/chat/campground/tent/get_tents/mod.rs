@@ -1,9 +1,7 @@
-use campground_lexicon::chat::campground::tent::{
-    GetTentsOutput, TentCategoryViewInList, TentType, TentViewInList,
-};
+use campground_lexicon::chat::campground::tent::TentViewInList;
 use cds_schema::{
-    models::cds::{Permission, Tent, TentCategory},
-    schema::cds::{permission, role, tent, tent_category},
+    models::cds::{Permission, Tent},
+    schema::cds::{permission, role, tent},
 };
 use diesel::{
     BoolExpressionMethods, ExpressionMethods, IntoSql, QueryDsl, RunQueryDsl, dsl::not,
@@ -20,6 +18,7 @@ use crate::{
         api::{handle_all_db_errors, handle_select_first_error},
         filtered::get_allowed_and_denied_item_ids,
         permissions::{PermissionFlag, state::PermissionState},
+        tent::TentType,
     },
     util::iter::AggregatePermissions,
     views::permissions::permission_view_embedded,
@@ -30,7 +29,10 @@ use crate::{
 };
 
 #[get("/xrpc/chat.campground.tent.getTents?<bonfire_id>")]
-pub async fn get_tents(auth: BonfireInfo<'_>, bonfire_id: &str) -> Result<Json<GetTentsOutput>> {
+pub async fn get_tents(
+    auth: BonfireInfo<'_>,
+    bonfire_id: &str,
+) -> Result<Json<Vec<TentViewInList>>> {
     if auth.campsite.owner == auth.actor.did {
         return unchecked::get_tents(&auth.bonfire.campsite, bonfire_id).await;
     }
@@ -65,71 +67,18 @@ pub async fn get_tents(auth: BonfireInfo<'_>, bonfire_id: &str) -> Result<Json<G
         ));
     }
 
-    // IDs to avoid when fetching in DB
-    let categories_state = &get_allowed_and_denied_item_ids(
-        &mut permissions
-            .iter()
-            .filter(|x| x.category.is_some())
-            .map(|perm| (perm.category.unwrap(), perm.permissions as u64)),
-    );
-
     // To reduce allocations, but it also increases memory that will not be needed to be allocated
     // Divided by three, so the memory is significantly reduced and only a few reallocations would be needed
     let expected_capacity = permissions.len() / 3;
 
     let mut tent_permissions = MultiMap::with_capacity(expected_capacity);
-    let mut category_permissions = MultiMap::with_capacity(expected_capacity);
 
     // To not filter like a dozen times
     for permission in permissions.clone() {
-        if let Some(category) = permission.category {
-            category_permissions.insert(category, permission.clone());
-        } else if let Some(tent) = permission.tent {
+        if let Some(tent) = permission.tent {
             tent_permissions.insert(tent, permission);
         }
     }
-
-    let allowed_categories = categories_state
-        .get_vec(&true)
-        .cloned()
-        .unwrap_or_else(|| vec![]);
-    let denied_categories = categories_state
-        .get_vec(&false)
-        .cloned()
-        .unwrap_or_else(|| vec![]);
-
-    let categories = tent_category::table
-        .filter(
-            // Scoping
-            tent_category::campsite
-                .eq(&auth.bonfire.campsite)
-                .and(tent_category::bonfire.eq(bonfire_id))
-                .and(get_allowed_or_inherited!(
-                    id: tent_category::id,
-                    allowed: &allowed_categories,
-                    denied: &denied_categories,
-                    inherit: can_view_bonfire
-                )),
-        )
-        .load::<TentCategory>(&mut conn)
-        .map_err(handle_all_db_errors)?
-        .iter()
-        .map(|category| TentCategoryViewInList {
-            id: category.id,
-            name: category.name.to_owned(),
-            description: category.description.to_owned(),
-            position: category.priority,
-            permissions: category_permissions.get_vec(&category.id).map_or_else(
-                || vec![],
-                |category_permissions| {
-                    category_permissions
-                        .iter()
-                        .map(permission_view_embedded)
-                        .collect::<Vec<_>>()
-                },
-            ),
-        })
-        .collect::<Vec<_>>();
 
     let tent_states = &get_allowed_and_denied_item_ids(
         &mut permissions
@@ -165,9 +114,8 @@ pub async fn get_tents(auth: BonfireInfo<'_>, bonfire_id: &str) -> Result<Json<G
         .map(|tent| TentViewInList {
             id: tent.id,
             name: tent.name.clone(),
-            category_id: tent.category.clone(),
-            r#type: TentType::Text,
-            view_type: 0,
+            parent_id: tent.parent.clone(),
+            r#type: TentType::from_database(&tent.r#type).to_string(),
             description: tent.description.to_owned(),
             position: tent.priority,
             permissions: tent_permissions.get_vec(&tent.id).map_or_else(
@@ -182,7 +130,7 @@ pub async fn get_tents(auth: BonfireInfo<'_>, bonfire_id: &str) -> Result<Json<G
         })
         .collect::<Vec<_>>();
 
-    return Ok(Json(GetTentsOutput { categories, tents }));
+    return Ok(Json(tents));
 }
 
 fn member_has_role_permissions(
@@ -209,9 +157,7 @@ where
     T: Iterator<Item = &'a Permission>,
     T: Clone,
 {
-    let bonfire_perms = all_perms
-        .clone()
-        .filter(|x| x.category.or(x.tent).is_none());
+    let bonfire_perms = all_perms.clone().filter(|x| x.tent.is_none());
     let perms = bonfire_perms.aggregate_permissions();
 
     Ok(
