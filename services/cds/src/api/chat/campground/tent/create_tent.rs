@@ -1,8 +1,5 @@
-use campground_lexicon::chat::campground::{
-    content::{ContentComponent, SystemMessage},
-    tent::TentViewBasic,
-};
-use cds_schema::models::cds::{Bonfire, Tent, TentMessage};
+use campground_lexicon::chat::campground::tent::TentViewBasic;
+use cds_schema::models::cds::{Bonfire, Tent};
 use chrono::Utc;
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl, RunQueryDsl};
 use rocket::{State, serde::json::Json};
@@ -10,7 +7,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    database::{establish_connection, messages::system_message, profiles::get_profile_from_actor},
+    database::establish_connection,
     expect_permission,
     helpers::{
         api::{handle_all_db_errors, handle_select_first_error},
@@ -18,11 +15,11 @@ use crate::{
             PermissionFlag,
             check::{PermissionCheck, PermissionCheckTestable, scoped_permission},
         },
-        tent::TentType,
-        ws::{event_next_campsite, event_next_tent},
+        tent::{DatabaseType, TentType},
+        ws::event_next_tent,
     },
     realtime::data::ReactiveSubject,
-    views::{messages::message_view_basic, tents::tent_view_basic},
+    views::tents::tent_view_basic,
     xrpc::{
         campsite::BonfireInfo,
         error::{Result, XRPCError},
@@ -107,7 +104,7 @@ pub async fn create_tent(
                 bonfire_id,
                 None
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
+            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );
 
     let current_date = Utc::now().naive_utc();
@@ -132,44 +129,9 @@ pub async fn create_tent(
 
     let first_tent = tents.first().unwrap();
 
-    let first_message = &diesel::insert_into(crate::schema::cds::tent_message::table)
-        .values(system_message(
-            campsite_id,
-            &first_tent.id,
-            &auth.actor.did,
-            current_date,
-            ContentComponent::System(SystemMessage::TentCreated {
-                tent_name: inner_body.name.clone(),
-            }),
-        ))
-        .load::<TentMessage>(&mut conn)
-        .map_err(handle_select_first_error)?;
-    let first_message = first_message.first().unwrap();
-
-    let (actor, profile) = get_profile_from_actor(
-        &auth.auth.client,
-        &auth.auth.did_document_storage,
-        auth.actor,
-    )
-    .await
-    .map_err(|_| XRPCError::InternalServerError)?;
-
     let tent_view = tent_view_basic(&first_tent);
 
     event_next_tent(event_subject, &first_tent, false, "TentCreated", &tent_view);
-    event_next_campsite(
-        event_subject,
-        &auth.campsite.id,
-        0,
-        "MessageCreated",
-        &message_view_basic(
-            &first_tent,
-            &first_message,
-            Some(&actor),
-            profile.as_ref(),
-            Some(&auth.member),
-        ),
-    );
 
     return Ok(Json(tent_view));
 }

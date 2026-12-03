@@ -51,7 +51,7 @@ pub async fn get_messages(
                 &auth.tent.bonfire,
                 Some(&auth.tent.id)
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT))?
+            .has_permissions(PermissionFlag::VIEW_TENT))?
     );
 
     let mut conn = establish_connection().unwrap();

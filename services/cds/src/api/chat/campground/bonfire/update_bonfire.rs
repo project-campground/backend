@@ -88,7 +88,7 @@ pub async fn update_bonfire<'a>(
                 bonfire_id,
                 None
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_BONFIRES))?
+            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_BONFIRES))?
     );
 
     let current_date = Utc::now().naive_utc();

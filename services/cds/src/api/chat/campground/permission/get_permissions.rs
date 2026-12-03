@@ -47,7 +47,7 @@ macro_rules! get_scoped_permissions {
                     $bonfire,
                     $tent
                 )
-                .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
+                .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
         );
         let mut conn = establish_connection().unwrap();
 

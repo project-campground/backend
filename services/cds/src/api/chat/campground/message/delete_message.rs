@@ -64,9 +64,9 @@ pub async fn delete_message(
         .map_err(handle_select_first_error)?;
 
     let required_perms = if msg.0.created_by != auth.actor.did {
-        PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_CONTENT
+        PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_CONTENT
     } else {
-        PermissionFlag::VIEW_CONTENT
+        PermissionFlag::VIEW_TENT
     };
 
     expect_permission!(

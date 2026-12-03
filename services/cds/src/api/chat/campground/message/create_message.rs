@@ -86,7 +86,7 @@ pub async fn create_message<'a>(
                 &auth.tent.bonfire,
                 Some(&auth.tent.id)
             )
-            .has_permissions(PermissionFlag::CREATE_CONTENT | PermissionFlag::VIEW_CONTENT))?
+            .has_permissions(PermissionFlag::CREATE_CONTENT | PermissionFlag::VIEW_TENT))?
     );
     let replies_query: Vec<TentMessage> = tent_message::table
         .filter(

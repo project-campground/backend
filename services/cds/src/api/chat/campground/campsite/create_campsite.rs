@@ -153,7 +153,7 @@ pub async fn create_campsite(
                     pingable: false,
                     colors: vec![],
                     motion: 0,
-                    permissions: (PermissionFlag::VIEW_CONTENT | PermissionFlag::CREATE_CONTENT)
+                    permissions: (PermissionFlag::VIEW_TENT | PermissionFlag::CREATE_RECORDS)
                         as i32,
                     priority: 0,
                     created_by: actor.did.clone(),

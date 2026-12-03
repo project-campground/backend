@@ -33,4 +33,3 @@ pub mod campsites;
 pub mod profile_posts;
 pub mod profiles;
 pub use cds_schema::models;
-pub mod messages;

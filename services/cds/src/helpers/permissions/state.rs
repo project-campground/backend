@@ -163,14 +163,14 @@ mod tests {
     #[test]
     fn test_from_role_empty_fails() {
         assert_eq!(
-            PermissionState::from_role(&0u32, PermissionFlag::VIEW_CONTENT),
+            PermissionState::from_role(&0u32, PermissionFlag::VIEW_TENT),
             PermissionState::Denied
         );
     }
     #[test]
     fn test_from_role_single_success() {
         assert_eq!(
-            PermissionState::from_role(&PermissionFlag::VIEW_CONTENT, PermissionFlag::VIEW_CONTENT),
+            PermissionState::from_role(&PermissionFlag::VIEW_TENT, PermissionFlag::VIEW_TENT),
             PermissionState::Allowed
         );
     }
@@ -181,40 +181,37 @@ mod tests {
     #[test]
     fn test_from_empty_permission_is_inherit() {
         assert_eq!(
-            PermissionState::from(&0, PermissionFlag::VIEW_CONTENT),
-            PermissionState::Inherit(PermissionFlag::VIEW_CONTENT)
+            PermissionState::from(&0, PermissionFlag::VIEW_TENT),
+            PermissionState::Inherit(PermissionFlag::VIEW_TENT)
         );
     }
     #[test]
     fn test_from_empty_permission_is_inherit_multiple_flags() {
         assert_eq!(
-            PermissionState::from(
-                &0,
-                PermissionFlag::VIEW_CONTENT | PermissionFlag::BAN_MEMBERS
-            ),
-            PermissionState::Inherit(PermissionFlag::VIEW_CONTENT | PermissionFlag::BAN_MEMBERS)
+            PermissionState::from(&0, PermissionFlag::VIEW_TENT | PermissionFlag::BAN_MEMBERS),
+            PermissionState::Inherit(PermissionFlag::VIEW_TENT | PermissionFlag::BAN_MEMBERS)
         );
     }
     #[test]
     fn test_from_single_permission_is_inherit_multiple_flags() {
         assert_eq!(
             PermissionState::from(
-                &(get_bit_pair(0b11, PermissionPosition::VIEW_CONTENT)
+                &(get_bit_pair(0b11, PermissionPosition::VIEW_TENT)
                     | get_bit_pair(0b11, PermissionPosition::BAN_MEMBERS)),
-                PermissionFlag::VIEW_CONTENT
+                PermissionFlag::VIEW_TENT
                     | PermissionFlag::BAN_MEMBERS
-                    | PermissionFlag::CREATE_CONTENT
+                    | PermissionFlag::CREATE_RECORDS
             ),
-            PermissionState::Inherit(PermissionFlag::CREATE_CONTENT)
+            PermissionState::Inherit(PermissionFlag::CREATE_RECORDS)
         );
     }
     #[test]
     fn test_permission_allowed() {
         assert_eq!(
             PermissionState::from(
-                &(get_bit_pair(0b11, PermissionPosition::VIEW_CONTENT)
+                &(get_bit_pair(0b11, PermissionPosition::VIEW_TENT)
                     | get_bit_pair(0b11, PermissionPosition::BAN_MEMBERS)),
-                PermissionFlag::VIEW_CONTENT | PermissionFlag::BAN_MEMBERS
+                PermissionFlag::VIEW_TENT | PermissionFlag::BAN_MEMBERS
             ),
             PermissionState::Allowed
         );
@@ -223,11 +220,11 @@ mod tests {
     fn test_permission_denied() {
         assert_eq!(
             PermissionState::from(
-                &(get_bit_pair(0b11, PermissionPosition::VIEW_CONTENT)
+                &(get_bit_pair(0b11, PermissionPosition::VIEW_TENT)
                     | get_bit_pair(0b10, PermissionPosition::BAN_MEMBERS)),
-                PermissionFlag::VIEW_CONTENT
+                PermissionFlag::VIEW_TENT
                     | PermissionFlag::BAN_MEMBERS
-                    | PermissionFlag::CREATE_CONTENT
+                    | PermissionFlag::CREATE_RECORDS
             ),
             PermissionState::Denied
         );

@@ -386,24 +386,21 @@ pub mod cds {
         Serialize,
         Deserialize,
     )]
-    #[diesel(primary_key(id))]
-    #[diesel(table_name = crate::schema::cds::tent_message)]
+    #[diesel(primary_key(key, collection, tent))]
+    #[diesel(table_name = crate::schema::cds::tent_record)]
     #[diesel(check_for_backend(diesel::pg::Pg))]
     #[serde(rename_all = "camelCase")]
-    pub struct TentMessage {
-        pub id: Uuid,
-        pub campsite: String,
+    pub struct TentRecord {
         pub tent: Uuid,
+        pub campsite: String,
 
-        pub content: String,
-        pub replying_to: Vec<Option<Uuid>>,
+        pub key: String,
+        pub collection: String,
 
         pub created_by: String,
         pub created_at: NaiveDateTime,
         pub updated_at: Option<NaiveDateTime>,
 
-        pub components: Vec<Option<Value>>,
-        #[diesel(column_name = type_)]
-        pub r#type: i16,
+        pub value: serde_json::Value,
     }
 }

@@ -4,6 +4,16 @@ use crate::chat::campground::permission::PermissionViewEmbedded;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TentViewEmbedded {
+    pub id: Uuid,
+
+    pub name: String,
+    pub description: String,
+    pub r#type: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TentViewInList {
     pub id: Uuid,
     pub parent_id: Option<Uuid>,

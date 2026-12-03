@@ -18,7 +18,7 @@ use crate::{
         api::{handle_all_db_errors, handle_select_first_error},
         filtered::get_allowed_and_denied_item_ids,
         permissions::{PermissionFlag, state::PermissionState},
-        tent::TentType,
+        tent::{DatabaseType, TentType},
     },
     util::iter::AggregatePermissions,
     views::permissions::permission_view_embedded,
@@ -149,7 +149,7 @@ fn member_has_role_permissions(
             initial | (role_permission as u32)
         });
 
-    Ok(member_role_permissions & PermissionFlag::VIEW_CONTENT == PermissionFlag::VIEW_CONTENT)
+    Ok(member_role_permissions & PermissionFlag::VIEW_TENT == PermissionFlag::VIEW_TENT)
 }
 
 fn has_perms_to_view_bonfire<'a, T>(has_role_perm: bool, all_perms: &T) -> Result<bool>
@@ -161,7 +161,7 @@ where
     let perms = bonfire_perms.aggregate_permissions();
 
     Ok(
-        PermissionState::from_single(&perms, PermissionFlag::VIEW_CONTENT)
+        PermissionState::from_single(&perms, PermissionFlag::VIEW_TENT)
             .with_condition(has_role_perm),
     )
 }

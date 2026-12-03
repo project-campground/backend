@@ -35,7 +35,7 @@ pub async fn delete_tent(
                 &auth.tent.bonfire,
                 Some(&auth.tent.id)
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
+            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );
     let mut conn = establish_connection().unwrap();
 

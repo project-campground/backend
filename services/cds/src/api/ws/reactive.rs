@@ -350,10 +350,10 @@ pub async fn on_reactive_data(
             // Permission check to not have non-mod members see events from mod-only bonfire
             let bonfire_permissions = PermissionState::from_optional(
                 permissions.bonfires.get(&bonfire_id),
-                PermissionFlag::VIEW_CONTENT,
+                PermissionFlag::VIEW_TENT,
             )
             .map_inherit(|_value| {
-                PermissionState::from_role(&permissions.roles, PermissionFlag::VIEW_CONTENT)
+                PermissionState::from_role(&permissions.roles, PermissionFlag::VIEW_TENT)
             });
 
             // To no longer track it
@@ -385,15 +385,15 @@ pub async fn on_reactive_data(
             // Permission check to not have non-mod members see events from mod-only bonfire
             let tent_permissions = PermissionState::from_optional(
                 permissions.tents.get(&tent_id),
-                PermissionFlag::VIEW_CONTENT,
+                PermissionFlag::VIEW_TENT,
             )
             .map_inherit(|_value| {
                 PermissionState::from_optional(
                     permissions.bonfires.get(&bonfire_id),
-                    PermissionFlag::VIEW_CONTENT,
+                    PermissionFlag::VIEW_TENT,
                 )
                 .map_inherit(|_value| {
-                    PermissionState::from_role(&permissions.roles, PermissionFlag::VIEW_CONTENT)
+                    PermissionState::from_role(&permissions.roles, PermissionFlag::VIEW_TENT)
                 })
             });
 

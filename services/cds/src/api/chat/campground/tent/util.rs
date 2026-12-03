@@ -48,7 +48,7 @@ pub fn check_bonfire_existence(
                 &moved_bonfire_id,
                 None
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
+            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );
 
     return Ok(());
@@ -87,7 +87,7 @@ pub fn check_parent_existence(
                 &tent_category.1,
                 Some(&parent_id)
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
+            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );
 
     return Ok(tent_category.1.clone());

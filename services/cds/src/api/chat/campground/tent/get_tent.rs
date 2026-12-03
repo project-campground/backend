@@ -23,7 +23,7 @@ pub async fn get_tent(auth: TentInfo<'_>, tent_id: &str) -> Result<Json<TentView
                 &auth.tent.bonfire,
                 Some(&auth.tent.id)
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT))?
+            .has_permissions(PermissionFlag::VIEW_TENT))?
     );
 
     return Ok(Json(tent_view_detailed(&auth.tent)));

@@ -57,7 +57,7 @@ pub async fn move_bonfire(
                 bonfire_id,
                 None
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_BONFIRES))?
+            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_BONFIRES))?
     );
 
     let mut conn = establish_connection().unwrap();

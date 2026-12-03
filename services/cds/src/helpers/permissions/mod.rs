@@ -29,12 +29,11 @@ impl PermissionPosition {
     pub const CREATE_INVITES: u8 = 10;
     pub const MANAGE_INVITES: u8 = 11;
     // Content
-    pub const VIEW_CONTENT: u8 = 16;
-    pub const CREATE_CONTENT: u8 = 17;
-    pub const PIN_CONTENT: u8 = 18;
-    pub const MANAGE_CONTENT: u8 = 19;
+    pub const VIEW_TENT: u8 = 16;
+    pub const CREATE_RECORDS: u8 = 17;
+    pub const LABEL_RECORDS: u8 = 18;
+    pub const MANAGE_RECORDS: u8 = 19;
     pub const MENTION_EVERYONE: u8 = 20;
-    pub const CREATE_PRIVATE_CONTENT: u8 = 21;
 }
 pub struct PermissionFlag {}
 impl PermissionFlag {
@@ -55,15 +54,13 @@ impl PermissionFlag {
     pub const CREATE_INVITES: u32 = 1 << PermissionPosition::CREATE_INVITES;
     pub const MANAGE_INVITES: u32 = 1 << PermissionPosition::MANAGE_INVITES;
     // Content
-    pub const VIEW_CONTENT: u32 = 1 << PermissionPosition::VIEW_CONTENT;
-    pub const CREATE_CONTENT: u32 = 1 << PermissionPosition::CREATE_CONTENT;
+    pub const VIEW_TENT: u32 = 1 << PermissionPosition::VIEW_TENT;
+    pub const CREATE_RECORDS: u32 = 1 << PermissionPosition::CREATE_RECORDS;
     #[allow(dead_code)]
-    pub const PIN_CONTENT: u32 = 1 << PermissionPosition::PIN_CONTENT;
-    pub const MANAGE_CONTENT: u32 = 1 << PermissionPosition::MANAGE_CONTENT;
+    pub const LABEL_RECORDS: u32 = 1 << PermissionPosition::LABEL_RECORDS;
+    pub const MANAGE_RECORDS: u32 = 1 << PermissionPosition::MANAGE_RECORDS;
     #[allow(dead_code)]
     pub const MENTION_EVERYONE: u32 = 1 << PermissionPosition::MENTION_EVERYONE;
-    #[allow(dead_code)]
-    pub const CREATE_PRIVATE_CONTENT: u32 = 1 << PermissionPosition::CREATE_PRIVATE_CONTENT;
 
     #[allow(dead_code)]
     pub const MAX_CAMPSITE: u32 = 0b1111;

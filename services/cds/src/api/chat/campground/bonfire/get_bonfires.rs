@@ -42,7 +42,7 @@ pub async fn get_bonfires(
         .transaction(|conn| {
             let role_permissions = get_role_permissions_from_db(conn, campsite_id, &roles)?;
             let role_allows =
-                (role_permissions & PermissionFlag::VIEW_CONTENT) == PermissionFlag::VIEW_CONTENT;
+                (role_permissions & PermissionFlag::VIEW_TENT) == PermissionFlag::VIEW_TENT;
 
             let fetched_permissions =
                 get_bonfire_perms(conn, campsite_id, &roles, &auth.member.actor)?;

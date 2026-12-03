@@ -33,7 +33,8 @@ pub fn get_full_campsite_member(
     actor: &str,
 ) -> Result<(CampsiteMember, Option<Profile>), XRPCError> {
     let mut conn = establish_connection().unwrap();
-    let member = campsite_member::table
+
+    campsite_member::table
         .filter(
             campsite_member::campsite
                 .eq(campsite_id)
@@ -41,9 +42,7 @@ pub fn get_full_campsite_member(
         )
         .left_outer_join(profile::table.on(profile::actor.eq(campsite_member::actor)))
         .first::<(CampsiteMember, Option<Profile>)>(&mut conn)
-        .map_err(handle_select_first_error)?;
-
-    Ok(member)
+        .map_err(handle_select_first_error)
 }
 pub fn get_campsite_member(campsite_id: &str, actor: &str) -> Result<CampsiteMember, XRPCError> {
     let mut conn = establish_connection().unwrap();

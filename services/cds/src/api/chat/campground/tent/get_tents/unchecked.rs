@@ -3,7 +3,11 @@ use cds_schema::models::cds::Tent;
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl, RunQueryDsl};
 use rocket::serde::json::Json;
 
-use crate::{database::establish_connection, helpers::tent::TentType, xrpc::error::Result};
+use crate::{
+    database::establish_connection,
+    helpers::tent::{DatabaseType, TentType},
+    xrpc::error::Result,
+};
 
 pub async fn get_tents(campsite_id: &str, bonfire_id: &str) -> Result<Json<Vec<TentViewInList>>> {
     let mut conn = establish_connection().unwrap();

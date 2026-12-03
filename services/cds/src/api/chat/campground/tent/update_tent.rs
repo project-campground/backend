@@ -1,31 +1,24 @@
 #![allow(unused_variables)]
 
-use campground_lexicon::chat::campground::{
-    content::{ContentComponent, SystemMessage},
-    tent::TentViewBasic,
-};
-use cds_schema::{
-    models::cds::{Actor, Campsite, CampsiteMember, Profile, Tent, TentMessage},
-    schema::cds,
-};
-use chrono::{NaiveDateTime, Utc};
+use campground_lexicon::chat::campground::tent::TentViewBasic;
+use cds_schema::{models::cds::Tent, schema::cds};
+use chrono::Utc;
 use diesel::{ExpressionMethods, RunQueryDsl};
 use rocket::{State, serde::json::Json};
 use serde::Deserialize;
 
 use crate::{
-    database::{establish_connection, messages::system_message, profiles::get_profile_from_actor},
+    database::{establish_connection, profiles::get_profile_from_actor},
     expect_permission,
     helpers::{
-        api::handle_select_first_error,
         permissions::{
             PermissionFlag,
             check::{PermissionCheck, PermissionCheckTestable, scoped_permission},
         },
-        ws::{event_next_campsite, event_next_tent},
+        ws::event_next_tent,
     },
     realtime::data::ReactiveSubject,
-    views::{messages::message_view_basic, tents::tent_view_basic},
+    views::tents::tent_view_basic,
     xrpc::{
         campsite::TentInfo,
         error::{Result, XRPCError},
@@ -78,7 +71,7 @@ pub async fn update_tent<'a>(
                 &auth.tent.bonfire,
                 Some(&auth.tent.id)
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
+            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );
 
     let (actor, profile) =
@@ -111,68 +104,5 @@ pub async fn update_tent<'a>(
     let view = tent_view_basic(&updated_tent);
     event_next_tent(event_subject, &updated_tent, false, "TentUpdated", &view);
 
-    // Add rename message
-    if let Some(new_tent_name) = inner_body.name
-        && new_tent_name != auth.tent.name
-    {
-        create_tent_name_update_message(
-            &auth.campsite,
-            &auth.tent,
-            auth.member,
-            event_subject,
-            updated_tent,
-            new_tent_name,
-            current_date,
-            actor,
-            profile,
-        )
-        .await?;
-    }
-
     return Ok(Json(view));
-}
-
-async fn create_tent_name_update_message(
-    auth_campsite: &Campsite,
-    auth_tent: &Tent,
-    auth_member: CampsiteMember,
-    event_subject: &State<ReactiveSubject>,
-    updated_tent: &Tent,
-    new_name: &str,
-    current_date: NaiveDateTime,
-    actor: Actor,
-    profile: Option<Profile>,
-) -> Result<()> {
-    let mut conn = establish_connection().unwrap();
-
-    let update_message = &diesel::insert_into(crate::schema::cds::tent_message::table)
-        .values(system_message(
-            &auth_tent.campsite,
-            &updated_tent.id,
-            &actor.did,
-            current_date,
-            ContentComponent::System(SystemMessage::TentNameUpdated {
-                previous_name: auth_tent.name.clone(),
-                new_name: new_name.to_string(),
-            }),
-        ))
-        .load::<TentMessage>(&mut conn)
-        .map_err(handle_select_first_error)?;
-
-    let update_message = update_message.first().unwrap();
-    event_next_campsite(
-        event_subject,
-        &auth_campsite.id,
-        0,
-        "MessageCreated",
-        &message_view_basic(
-            &updated_tent,
-            &update_message,
-            Some(&actor),
-            profile.as_ref(),
-            Some(&auth_member),
-        ),
-    );
-
-    Ok(())
 }
