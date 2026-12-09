@@ -7,6 +7,7 @@ use diesel::{ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
 use rocket::serde::json::Json;
 
 use crate::{
+    api::chat::campground::query::CampsiteItemListQuery,
     database::establish_connection,
     expect_permission,
     helpers::{
@@ -17,25 +18,19 @@ use crate::{
         },
     },
     views::members::member_ban_view,
-    xrpc::{
-        campsite::CampsiteInfo,
-        error::{Result, XRPCError},
-    },
+    xrpc::{campsite::CampsiteInfo, error::Result},
 };
 
-#[get("/xrpc/chat.campground.member.getMemberBans?<campsite_id>&<offset>&<limit>")]
-pub async fn get_member_bans(
+#[get("/xrpc/chat.campground.member.getMemberBans?<queries..>")]
+pub async fn get_member_bans<'a>(
     auth: CampsiteInfo<'_>,
-    campsite_id: &str,
-    offset: Option<i32>,
-    limit: Option<i32>,
+    queries: CampsiteItemListQuery<'a>,
 ) -> Result<Json<GetMemberBansOutput>> {
-    let offset = offset.unwrap_or(0);
-    let limit = limit.unwrap_or(50);
-
-    if limit > 100 || limit < 1 || offset < 0 {
-        return Err(XRPCError::BadRequest("Expected 'limit' query to be between (and including) 1 and 100, as well as 'offset' query to be positive integer or 0".to_string()));
-    }
+    let CampsiteItemListQuery {
+        limit,
+        offset,
+        campsite_id,
+    } = queries;
 
     expect_permission!(
         PermissionCheck::member(&auth.member)
@@ -49,6 +44,8 @@ pub async fn get_member_bans(
 
     let member_bans = member_ban::table
         .filter(member_ban::campsite.eq(campsite_id))
+        .limit(limit)
+        .offset(offset)
         .left_join(cds::profile::table.on(cds::profile::actor.eq(member_ban::target)))
         .inner_join(cds::actor::table.on(cds::actor::did.eq(member_ban::target)))
         .load::<(CampsiteBan, Option<Profile>, Actor)>(&mut conn)

@@ -27,6 +27,7 @@ use crate::{
         ws::event_next_campsite,
     },
     realtime::data::ReactiveSubject,
+    validate_length,
     views::members::member_ban_view,
     xrpc::{
         campsite::CampsiteInfo,
@@ -59,11 +60,10 @@ pub async fn ban_member<'a>(
         ));
     }
 
-    let inner_body = &body.into_inner();
-    if inner_body.reason.clone().map_or(false, |x| x.len() > 200) {
-        return Err(XRPCError::BadRequest(
-            "Expected 'description' property to have a string of up to 200 characters".to_string(),
-        ));
+    let CreateBanBody { reason } = &body.into_inner();
+
+    validate_length! {
+        reason? in ..200
     }
 
     expect_permission!(
@@ -103,7 +103,7 @@ pub async fn ban_member<'a>(
             &auth.actor,
             &auth.campsite,
             target_actor,
-            inner_body.reason,
+            reason.clone(),
             None,
         );
     }
@@ -137,7 +137,7 @@ pub async fn ban_member<'a>(
         &auth.actor,
         &auth.campsite,
         target_actor,
-        inner_body.reason,
+        reason.clone(),
         Some(&target.0),
     )
 }

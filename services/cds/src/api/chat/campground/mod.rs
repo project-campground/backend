@@ -5,7 +5,6 @@ pub fn routes() -> Vec<rocket::Route> {
         campsite::routes(),
         invite::routes(),
         member::routes(),
-        // message::routes(),
         repo::routes(),
         permission::routes(),
         profile::routes(),
@@ -19,9 +18,10 @@ mod bonfire;
 mod campsite;
 mod invite;
 mod member;
-mod repo;
-// mod message;
 mod permission;
 mod profile;
+mod repo;
 mod role;
 mod tent;
+
+mod query;

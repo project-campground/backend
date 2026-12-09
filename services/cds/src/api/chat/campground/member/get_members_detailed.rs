@@ -7,6 +7,7 @@ use diesel::{ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
 use rocket::serde::json::Json;
 
 use crate::{
+    api::chat::campground::query::CampsiteItemListQuery,
     database::establish_connection,
     expect_permission,
     helpers::{
@@ -20,15 +21,16 @@ use crate::{
     xrpc::{campsite::CampsiteInfo, error::Result},
 };
 
-#[get("/xrpc/chat.campground.member.getMembersDetailed?<campsite_id>&<limit>&<offset>")]
-pub async fn get_members_detailed(
+#[get("/xrpc/chat.campground.member.getMembersDetailed?<queries..>")]
+pub async fn get_members_detailed<'a>(
     auth: CampsiteInfo<'_>,
-    campsite_id: &str,
-    limit: Option<i64>,
-    offset: Option<i64>,
+    queries: CampsiteItemListQuery<'a>,
 ) -> Result<Json<GetMembersOutput<MemberViewDetailed>>> {
-    let limit = limit.unwrap_or(50);
-    let offset = offset.unwrap_or(0);
+    let CampsiteItemListQuery {
+        limit,
+        offset,
+        campsite_id,
+    } = queries;
 
     expect_permission!(
         PermissionCheck::member(&auth.member)

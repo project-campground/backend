@@ -19,6 +19,7 @@ use crate::{
     },
     realtime::data::ReactiveSubject,
     util::params::ensure_valid_set_uri,
+    validate_length,
     views::bonfires::bonfire_view_basic,
     xrpc::{
         campsite::CampsiteInfo,
@@ -53,14 +54,12 @@ pub async fn create_bonfire(
         avatar_uri,
         banner_uri,
     } = &body.into_inner();
-    if name.len() < 3 || name.len() > 48 {
-        return Err(XRPCError::BadRequest(
-            "Expected 'name' property to have a string of length 3 to 48 characters".to_string(),
-        ));
-    } else if description.len() > 200 {
-        return Err(XRPCError::BadRequest(
-            "Expected 'description' property to have a string of up to 200 characters".to_string(),
-        ));
+
+    validate_length! {
+        name in 3..48
+    }
+    validate_length! {
+        description in ..200
     }
 
     expect_permission!(

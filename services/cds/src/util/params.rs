@@ -14,31 +14,13 @@ pub enum ParamValue<T> {
 pub trait AsParamValue<T> {
     fn as_value(self) -> ParamValue<T>;
 }
-pub trait OptionValidity<T> where Self: Sized {
-    fn ensure_validity(self, is_invalid: fn(&T) -> bool) -> Result<Self, ()>;
-}
-
-impl<T> OptionValidity<T> for Option<T> {
-    fn ensure_validity(self, is_valid: fn(&T) -> bool) -> Result<Option<T>, ()> {
-        if self.is_none() {
-            return Ok(None);
-        }
-
-        let value = self.unwrap();
-        if is_valid(&value) {
-            Ok(Some(value))
-        } else {
-            Err(())
-        }
-    }
-}
 
 impl<T> ParamValue<T> {
     /// # Summary
     /// Gets `ParamValue` as `Option` and assigns `ParamValue::NotPassed` values as the given fallback argument.
     /// # Remarks
     /// This is useful for getting `ParamValue` values as optional database column values.
-    /// 
+    ///
     /// - `ParamValue::Passed(T)` will always be returned as `Some(T)`,
     /// - `ParamValue::Reset` will always return `None` and
     /// - `ParamValue::NotPassed` will always return the provided `fallback` argument.
@@ -57,18 +39,11 @@ impl<T> ParamValue<T> {
             ParamValue::NotPassed => ParamValue::NotPassed,
         }
     }
-    /// Determines whether value in `ParamValue::Passed` is valid based on the passed function and if not, returns `Err(())`.
-    /// Every other ParamValue enum values will be returned as `Ok`.
-    pub fn ensure_validity(self, check: fn(&T) -> bool) -> Result<ParamValue<T>, ()> {
-        match self {
-            ParamValue::Passed(value) => if check(&value) { Ok(ParamValue::Passed(value)) } else { Err(()) },
-            _ => Ok(self),
-        }
-    }
 }
 
 impl<T> Clone for ParamValue<T>
-    where T: Clone
+where
+    T: Clone,
 {
     fn clone(&self) -> Self {
         match self {
@@ -82,11 +57,10 @@ impl<T> Clone for ParamValue<T>
 impl<T, E> ParamValue<Result<T, E>> {
     pub fn reverse(self) -> Result<ParamValue<T>, E> {
         match self {
-            ParamValue::Passed(value) =>
-                match value {
-                    Ok(result) => Ok(ParamValue::Passed(result)),
-                    Err(err) => Err(err),  
-                },
+            ParamValue::Passed(value) => match value {
+                Ok(result) => Ok(ParamValue::Passed(result)),
+                Err(err) => Err(err),
+            },
             ParamValue::Reset => Ok(ParamValue::Reset),
             ParamValue::NotPassed => Ok(ParamValue::NotPassed),
         }
@@ -101,7 +75,13 @@ impl AsParamValue<String> for Option<String> {
     /// - Empty strings (`""`) will be returned as `ParamValue::Reset` and should ignore any string length or formatting restrictions in the cases where a property can be reset to its default value.
     /// - Non-empty strings (this should be checked with `ensure_validity` method) are returned as `ParamValue::Passed(String)`.
     fn as_value(self) -> ParamValue<String> {
-        self.map_or(ParamValue::NotPassed, |x| if x == "" { ParamValue::Reset } else { ParamValue::Passed(x) })
+        self.map_or(ParamValue::NotPassed, |x| {
+            if x == "" {
+                ParamValue::Reset
+            } else {
+                ParamValue::Passed(x)
+            }
+        })
     }
 }
 
@@ -113,11 +93,19 @@ impl<'a> AsParamValue<&'a str> for Option<&'a str> {
     /// - Empty strings (`""`) will be returned as `ParamValue::Reset` and should ignore any string length or formatting restrictions in the cases where a property can be reset to its default value.
     /// - Non-empty strings (this should be checked with `ensure_validity` method) are returned as `ParamValue::Passed(&str)`.
     fn as_value(self) -> ParamValue<&'a str> {
-        self.map_or(ParamValue::NotPassed, |x| if x == "" { ParamValue::Reset } else { ParamValue::Passed(x) })
+        self.map_or(ParamValue::NotPassed, |x| {
+            if x == "" {
+                ParamValue::Reset
+            } else {
+                ParamValue::Passed(x)
+            }
+        })
     }
 }
 
-pub fn ensure_valid_modified_uri<'a>(value: &'a Option<&str>) -> Result<ParamValue<&'a str>, rocket::http::uri::Error<'a>> {
+pub fn ensure_valid_modified_uri<'a>(
+    value: &'a Option<&str>,
+) -> Result<ParamValue<&'a str>, rocket::http::uri::Error<'a>> {
     if value.is_none() {
         return Ok(ParamValue::NotPassed);
     }
@@ -128,20 +116,20 @@ pub fn ensure_valid_modified_uri<'a>(value: &'a Option<&str>) -> Result<ParamVal
         return Ok(ParamValue::Reset);
     }
 
-    let parsed = Uri::<'a>::parse::<Absolute>(value)
-        .map(|_| value);
+    let parsed = Uri::<'a>::parse::<Absolute>(value).map(|_| value);
 
     ParamValue::Passed(parsed).reverse()
 }
-pub fn ensure_valid_set_uri<'a>(value: &'a Option<&str>) -> Result<Option<&'a str>, rocket::http::uri::Error<'a>> {
+pub fn ensure_valid_set_uri<'a>(
+    value: &'a Option<&str>,
+) -> Result<Option<&'a str>, rocket::http::uri::Error<'a>> {
     if value.is_none() {
         return Ok(None);
     }
 
     let value = value.unwrap();
 
-    let parsed = Uri::<'a>::parse::<Absolute>(value)
-        .map(|_| Some(value));
+    let parsed = Uri::<'a>::parse::<Absolute>(value).map(|_| Some(value));
 
     parsed
 }

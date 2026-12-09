@@ -17,7 +17,8 @@ use crate::{
         ws::event_next_bonfire,
     },
     realtime::data::ReactiveSubject,
-    util::params::{OptionValidity, ensure_valid_modified_uri},
+    util::params::ensure_valid_modified_uri,
+    validate_length,
     views::bonfires::bonfire_view_basic,
     xrpc::{
         campsite::BonfireInfo,
@@ -52,24 +53,14 @@ pub async fn update_bonfire<'a>(
         avatar_uri,
         banner_uri,
     } = &body.into_inner();
-    let name = &name
-        .clone()
-        .ensure_validity(|x| x.len() >= 3 && x.len() <= 48)
-        .map_err(|_| {
-            XRPCError::BadRequest(
-                "Expected 'name' property to have a string of length 3 to 48 characters"
-                    .to_string(),
-            )
-        })?;
-    let description = &description
-        .clone()
-        .ensure_validity(|x| x.len() <= 200)
-        .map_err(|_| {
-            XRPCError::BadRequest(
-                "Expected 'description' property to have a string of up to 200 characters"
-                    .to_string(),
-            )
-        })?;
+
+    validate_length! {
+        name? in 3..48
+    }
+    validate_length! {
+        description? in ..200
+    }
+
     let avatar_uri = &ensure_valid_modified_uri(avatar_uri)
         .map_err(|x| XRPCError::BadRequest(x.to_string()))?
         .map_passed(|x| x.to_string());

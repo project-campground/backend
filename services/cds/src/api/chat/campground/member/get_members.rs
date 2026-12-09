@@ -7,9 +7,9 @@ use diesel::{BoolExpressionMethods, ExpressionMethods, JoinOnDsl, QueryDsl, RunQ
 use rocket::serde::json::Json;
 
 use crate::{
+    api::chat::campground::query::CampsiteItemListQuery,
     database::establish_connection,
-    helpers::api::handle_select_first_error,
-    helpers::{deduplicate_list, lower_list},
+    helpers::{api::handle_select_first_error, deduplicate_list, lower_list},
     views::members::member_view_basic,
     xrpc::{
         campsite::CampsiteInfoBasic,
@@ -17,18 +17,16 @@ use crate::{
     },
 };
 
-#[get(
-    "/xrpc/chat.campground.member.getMembers?<campsite_id>&<limit>&<offset>",
-    rank = 1
-)]
-pub async fn get_members_any(
-    _auth: CampsiteInfoBasic<'_>,
-    campsite_id: &str,
-    limit: Option<i64>,
-    offset: Option<i64>,
+#[get("/xrpc/chat.campground.member.getMembers?<queries..>", rank = 1)]
+pub async fn get_members_any<'a>(
+    _auth: CampsiteInfoBasic<'a>,
+    queries: CampsiteItemListQuery<'a>,
 ) -> Result<Json<GetMembersOutput<MemberViewBasic>>> {
-    let limit = limit.unwrap_or(50);
-    let offset = offset.unwrap_or(0);
+    let CampsiteItemListQuery {
+        limit,
+        offset,
+        campsite_id,
+    } = queries;
 
     let mut conn = establish_connection().unwrap();
 

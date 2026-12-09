@@ -19,6 +19,8 @@ use crate::{
         ws::event_next_tent,
     },
     realtime::data::ReactiveSubject,
+    types::nsid::Nsid,
+    validate_length,
     views::tents::tent_view_basic,
     xrpc::{
         campsite::BonfireInfo,
@@ -31,8 +33,8 @@ use crate::{
 pub struct CreateTentBody {
     name: String,
     description: String,
-    parent_id: Option<String>,
-    r#type: String,
+    parent_id: Option<Uuid>,
+    r#type: Nsid,
     position: i32,
 }
 
@@ -47,30 +49,20 @@ pub async fn create_tent(
     bonfire_id: &str,
     body: Json<CreateTentBody>,
 ) -> Result<Json<TentViewBasic>> {
-    let inner_body = &body.into_inner();
-    if inner_body.name.len() < 3 || inner_body.name.len() > 48 {
-        return Err(XRPCError::BadRequest(
-            "Expected 'name' property to have a string of length 3 to 48 characters".to_string(),
-        ));
-    } else if inner_body.description.len() > 200 {
-        return Err(XRPCError::BadRequest(
-            "Expected 'description' property to have a string of up to 200 characters".to_string(),
-        ));
-    } else if inner_body.r#type.len() < 4 || inner_body.r#type.split('.').count() != 4 {
-        return Err(XRPCError::BadRequest(
-            "Invalid type. Expected NSID string with 4 identifiers in the path.".to_string(),
-        ));
-    }
+    let CreateTentBody {
+        name,
+        description,
+        parent_id,
+        r#type,
+        position,
+    } = &body.into_inner();
 
-    let parent_id = if inner_body.parent_id.is_none() {
-        None
-    } else {
-        Some(
-            Uuid::try_parse(inner_body.parent_id.clone().unwrap().as_str()).map_err(|_| {
-                XRPCError::BadRequest("Invalid category_id UUID format".to_string())
-            })?,
-        )
-    };
+    validate_length! {
+        name in 3..48
+    }
+    validate_length! {
+        description in ..200
+    }
 
     let mut conn = establish_connection().unwrap();
 
@@ -114,11 +106,11 @@ pub async fn create_tent(
             id: Uuid::new_v4(),
             campsite: campsite_id.to_string(),
             bonfire: bonfire_id.to_string(),
-            parent: parent_id,
-            name: inner_body.name.clone(),
-            description: inner_body.description.clone(),
-            r#type: TentType::to_database(&inner_body.r#type).to_string(),
-            priority: inner_body.position,
+            parent: parent_id.clone(),
+            name: name.clone(),
+            description: description.clone(),
+            r#type: TentType::to_database(r#type.into()).to_string(),
+            priority: *position,
             created_by: auth.actor.did.clone(),
             created_at: current_date,
             updated_by: auth.actor.did.clone(),

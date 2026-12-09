@@ -26,4 +26,5 @@ pub mod api;
 pub mod filtered;
 pub mod permissions;
 pub mod tent;
+pub mod validate;
 pub mod ws;

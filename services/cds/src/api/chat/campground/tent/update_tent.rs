@@ -18,6 +18,7 @@ use crate::{
         ws::event_next_tent,
     },
     realtime::data::ReactiveSubject,
+    validate_length,
     views::tents::tent_view_basic,
     xrpc::{
         campsite::TentInfo,
@@ -39,27 +40,17 @@ pub async fn update_tent<'a>(
     tent_id: &str,
     body: Json<UpdateTentBody<'a>>,
 ) -> Result<Json<TentViewBasic>> {
-    let inner_body = &body.into_inner();
-    if inner_body.name.is_none() && inner_body.description.is_none() {
+    let UpdateTentBody { name, description } = &body.into_inner();
+    if name.is_none() && description.is_none() {
         return Err(XRPCError::BadRequest(
             "Expected at least one property in the body".to_string(),
         ));
-    } else if inner_body
-        .name
-        .clone()
-        .map_or(false, |x| x.len() < 3 || x.len() > 48)
-    {
-        return Err(XRPCError::BadRequest(
-            "Expected 'name' property to have a string of length 3 to 48 characters".to_string(),
-        ));
-    } else if inner_body
-        .description
-        .clone()
-        .map_or(false, |x| x.len() > 200)
-    {
-        return Err(XRPCError::BadRequest(
-            "Expected 'description' property to have a string of up to 200 characters".to_string(),
-        ));
+    }
+    validate_length! {
+        name? in 3..48
+    }
+    validate_length! {
+        description? in ..200
     }
 
     expect_permission!(
@@ -87,11 +78,8 @@ pub async fn update_tent<'a>(
         .filter(cds::tent::id.eq(auth.tent.id.clone()))
         .set((
             // All the new settings
-            cds::tent::name.eq(inner_body.name.clone().unwrap_or(&auth.tent.name)),
-            cds::tent::description.eq(inner_body
-                .description
-                .clone()
-                .unwrap_or(&auth.tent.description)),
+            cds::tent::name.eq(name.clone().unwrap_or(&auth.tent.name)),
+            cds::tent::description.eq(description.clone().unwrap_or(&auth.tent.description)),
             // Mandatory
             cds::tent::updated_at.eq(current_date),
             cds::tent::updated_by.eq(&actor.did),

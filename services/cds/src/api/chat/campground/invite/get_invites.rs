@@ -9,6 +9,7 @@ use diesel::{ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
 use rocket::serde::json::Json;
 
 use crate::{
+    api::chat::campground::query::CampsiteItemListQuery,
     database::establish_connection,
     expect_permission,
     helpers::{
@@ -19,27 +20,19 @@ use crate::{
         },
     },
     views::invites::campsite_invite_view_campsite,
-    xrpc::{
-        campsite::CampsiteInfo,
-        error::{Result, XRPCError},
-    },
+    xrpc::{campsite::CampsiteInfo, error::Result},
 };
 
-#[get("/xrpc/chat.campground.invite.getInvites?<campsite_id>&<limit>&<offset>")]
-pub async fn get_invites(
+#[get("/xrpc/chat.campground.invite.getInvites?<queries..>")]
+pub async fn get_invites<'a>(
     auth: CampsiteInfo<'_>,
-    campsite_id: &str,
-    limit: Option<i64>,
-    offset: Option<i64>,
+    queries: CampsiteItemListQuery<'a>,
 ) -> Result<Json<GetCampsiteInvitesOutput>> {
-    let limit = limit.unwrap_or(50);
-    let offset = offset.unwrap_or(0);
-
-    if limit < 1 || limit > 100 {
-        return Err(XRPCError::BadRequest(
-            "Expected limit query to be between and including 1 and 100".to_string(),
-        ));
-    }
+    let CampsiteItemListQuery {
+        limit,
+        offset,
+        campsite_id,
+    } = queries;
 
     expect_permission!(
         PermissionCheck::member(&auth.member)

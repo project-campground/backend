@@ -17,7 +17,8 @@ use crate::{
         ws::event_next_campsite_global,
     },
     realtime::data::ReactiveSubject,
-    util::params::{AsParamValue, OptionValidity, ensure_valid_modified_uri},
+    util::params::{AsParamValue, ensure_valid_modified_uri},
+    validate_length,
     views::campsites::campsite_view_basic,
     xrpc::{
         campsite::CampsiteInfo,
@@ -54,42 +55,29 @@ pub async fn update_campsite(
         avatar_uri,
         banner_uri,
     } = &body.into_inner();
-    let name = &name
-        .ensure_validity(|x| x.len() >= 3 && x.len() <= 48)
-        .map_err(|_| {
-            XRPCError::BadRequest(
-                "Expected 'name' property to have a string of length 3 to 48 characters"
-                    .to_string(),
-            )
-        })?;
-    let description = &description
-        .ensure_validity(|x| x.len() <= 200)
-        .map_err(|_| {
-            XRPCError::BadRequest(
-                "Expected 'description' property to have a string of up to 200 characters"
-                    .to_string(),
-            )
-        })?;
-    let vanity_url = &vanity_url
-        .as_value()
-        .ensure_validity(|x| x.len() <= 32)
-        .map_err(|_| {
-            XRPCError::BadRequest(
-                "Expected 'vanityUrl' property to have a string of up to 32 characters".to_string(),
-            )
-        })?;
-    let tags = &tags
-        .clone()
-        .ensure_validity(|x| x.len() <= 10 && !x.iter().any(|y| y.len() > 20))
-        .map_err(|_|
-            XRPCError::BadRequest("Expected 'tags' property to have up to 10 values and value to be a string of length up to 20 characters".to_string())
-        )?
-        .map(|x|
-            x
-                .iter()
-                .map(|x| Some(x.to_string()))
-                .collect::<Vec<Option<String>>>()
-        );
+
+    validate_length! {
+        name? in 3..48
+    }
+    validate_length! {
+        description? in 3..48
+    }
+    validate_length! {
+        vanity_url? in ..48
+    }
+    let vanity_url = &vanity_url.as_value();
+
+    validate_length! {
+        tags? in ..10
+    }
+    validate_length! {
+        tags?[] in ..20
+    }
+    let tags = &tags.clone().map(|x| {
+        x.iter()
+            .map(|x| Some(x.to_string()))
+            .collect::<Vec<Option<String>>>()
+    });
     let avatar_uri =
         &ensure_valid_modified_uri(avatar_uri).map_err(|x| XRPCError::BadRequest(x.to_string()))?;
     let banner_uri =
