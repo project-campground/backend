@@ -1,6 +1,6 @@
 use cds_schema::{
     models::cds::{Bonfire, Campsite, CampsiteMember},
-    schema,
+    schema::cds,
 };
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl, RunQueryDsl};
 use uuid::Uuid;
@@ -9,7 +9,7 @@ use crate::{
     database::DbConnection,
     expect_permission,
     helpers::{
-        api::handle_select_first_error,
+        api::{handle_all_db_errors, handle_select_first_error},
         permissions::{
             PermissionFlag,
             check::{PermissionCheck, PermissionCheckTestable, scoped_permission},
@@ -24,11 +24,11 @@ pub fn check_bonfire_existence(
     member: &CampsiteMember,
     moved_bonfire_id: &str,
 ) -> Result<(), XRPCError> {
-    let bonfires = &crate::schema::cds::bonfire::table
+    let bonfires = &cds::bonfire::table
         .filter(
-            crate::schema::cds::bonfire::id
+            cds::bonfire::id
                 .eq(moved_bonfire_id)
-                .and(crate::schema::cds::bonfire::campsite.eq(&campsite.id)),
+                .and(cds::bonfire::campsite.eq(&campsite.id)),
         )
         .load::<Bonfire>(conn)
         .map_err(handle_select_first_error)?;
@@ -60,9 +60,9 @@ pub fn check_parent_existence(
     member: &CampsiteMember,
     parent_id: Uuid,
 ) -> Result<String, XRPCError> {
-    let tent_categories = &crate::schema::cds::tent::table
-        .filter(crate::schema::cds::tent::id.eq(parent_id))
-        .select((schema::cds::tent::campsite, schema::cds::tent::bonfire))
+    let tent_categories = &cds::tent::table
+        .filter(cds::tent::id.eq(parent_id))
+        .select((cds::tent::campsite, cds::tent::bonfire))
         .load::<(String, String)>(conn)
         .map_err(handle_select_first_error)?;
 
@@ -91,6 +91,38 @@ pub fn check_parent_existence(
     );
 
     return Ok(tent_category.1.clone());
+}
+pub fn can_hoist_tent(
+    conn: &mut DbConnection,
+    campsite: &str,
+    bonfire: &str,
+) -> Result<bool, diesel::result::Error> {
+    let count = cds::tent::table
+        .filter(
+            cds::tent::campsite
+                .eq(campsite)
+                .and(cds::tent::bonfire.eq(bonfire))
+                .and(cds::tent::hoist.eq(true)),
+        )
+        .count()
+        .first::<i64>(conn)?;
+
+    return Ok(count < 200);
+}
+pub fn ensure_can_hoist(
+    conn: &mut DbConnection,
+    campsite: &str,
+    bonfire: &str,
+) -> Result<(), XRPCError> {
+    let can_hoist = can_hoist_tent(conn, campsite, bonfire).map_err(handle_all_db_errors)?;
+
+    if !can_hoist {
+        return Err(XRPCError::Forbidden(
+            "Cannot hoist more than 200 tents".to_string(),
+        ));
+    }
+
+    Ok(())
 }
 
 #[macro_export]

@@ -1,5 +1,8 @@
 use campground_lexicon::chat::campground::tent::TentViewBasic;
-use cds_schema::models::cds::{Bonfire, Tent};
+use cds_schema::{
+    models::cds::{Bonfire, Tent},
+    schema::cds,
+};
 use chrono::Utc;
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl, RunQueryDsl};
 use rocket::{State, serde::json::Json};
@@ -7,10 +10,11 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
+    api::chat::campground::tent::util::ensure_can_hoist,
     database::establish_connection,
     expect_permission,
     helpers::{
-        api::{handle_all_db_errors, handle_select_first_error},
+        api::handle_select_first_error,
         permissions::{
             PermissionFlag,
             check::{PermissionCheck, PermissionCheckTestable, scoped_permission},
@@ -36,6 +40,8 @@ pub struct CreateTentBody {
     parent_id: Option<Uuid>,
     r#type: Nsid,
     position: i32,
+    #[serde(default)]
+    hoist: bool,
 }
 
 #[post(
@@ -55,6 +61,7 @@ pub async fn create_tent(
         parent_id,
         r#type,
         position,
+        hoist,
     } = &body.into_inner();
 
     validate_length! {
@@ -66,26 +73,24 @@ pub async fn create_tent(
 
     let mut conn = establish_connection().unwrap();
 
-    crate::schema::cds::bonfire::table
+    cds::bonfire::table
         .filter(
-            crate::schema::cds::bonfire::id
+            cds::bonfire::id
                 .eq(bonfire_id)
-                .and(crate::schema::cds::bonfire::campsite.eq(campsite_id)),
+                .and(cds::bonfire::campsite.eq(campsite_id)),
         )
         .first::<Bonfire>(&mut conn)
         .map_err(handle_select_first_error)?;
 
-    let existing_tent_count = crate::schema::cds::tent::table
-        .filter(crate::schema::cds::tent::campsite.eq(campsite_id))
-        .count()
-        .first::<i64>(&mut conn)
-        .map_err(handle_all_db_errors)?;
-
-    if existing_tent_count >= 200 {
-        return Err(XRPCError::Forbidden(
-            "Cannot create more than 200 tents in a campsite".to_string(),
-        ));
+    if *hoist {
+        ensure_can_hoist(&mut conn, &auth.campsite.id, &auth.bonfire.id)?;
     }
+
+    let additional_expected_permissions = if *hoist {
+        PermissionFlag::MANAGE_TENTS
+    } else {
+        0
+    };
 
     expect_permission!(
         PermissionCheck::member(&auth.member)
@@ -94,9 +99,13 @@ pub async fn create_tent(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 bonfire_id,
-                None
+                parent_id.as_ref()
             )
-            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
+            .has_permissions(
+                PermissionFlag::VIEW_TENT
+                    | PermissionFlag::CREATE_TENTS
+                    | additional_expected_permissions
+            ))?
     );
 
     let current_date = Utc::now().naive_utc();
@@ -115,6 +124,7 @@ pub async fn create_tent(
             created_at: current_date,
             updated_by: auth.actor.did.clone(),
             updated_at: current_date,
+            hoist: *hoist,
         })
         .load::<Tent>(&mut conn)
         .map_err(handle_select_first_error)?;

@@ -198,6 +198,7 @@ pub async fn create_campsite(
                     created_at: current_date,
                     updated_by: actor.did.clone(),
                     updated_at: current_date,
+                    hoist: true,
                 })
                 .get_result::<Tent>(conn)?;
 

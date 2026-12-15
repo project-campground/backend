@@ -371,6 +371,8 @@ pub mod cds {
 
         pub updated_by: String,
         pub updated_at: NaiveDateTime,
+
+        pub hoist: bool,
     }
 
     #[derive(

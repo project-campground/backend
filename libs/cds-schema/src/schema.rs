@@ -161,6 +161,7 @@ pub mod cds {
             created_at -> Timestamp,
             updated_by -> Varchar,
             updated_at -> Timestamp,
+            hoist -> Bool,
         }
     }
 
