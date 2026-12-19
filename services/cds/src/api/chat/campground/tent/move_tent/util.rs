@@ -4,7 +4,6 @@ use chrono::Utc;
 use diesel::{BoolExpressionMethods, Connection, ExpressionMethods, RunQueryDsl};
 use diesel::{PgExpressionMethods, QueryDsl};
 use rocket::{State, serde::json::Json};
-use uuid::Uuid;
 
 use crate::{
     database::DbConnection,
@@ -21,7 +20,7 @@ use crate::{
 pub fn handle_moved_tents(
     auth: &TentInfo<'_>,
     event_subject: &State<ReactiveSubject>,
-    result: (Vec<Tent>, Vec<(Uuid, i32)>),
+    result: (Vec<Tent>, Vec<(String, i32)>),
 ) -> Result<Json<TentViewBasic>, XRPCError> {
     let tent = result.0.first().unwrap();
 
@@ -31,25 +30,25 @@ pub fn handle_moved_tents(
     Ok(Json(view))
 }
 
-pub fn set_tent_pos_unchecked(
+pub fn set_tent_pos_unchecked<'a>(
     conn: &mut DbConnection,
     auth: &TentInfo<'_>,
-    bonfire_id: &str,
-    parent_id: Option<Uuid>,
+    bonfire_id: &'a str,
+    parent: Option<&'a str>,
     position: i32,
-) -> Result<(Vec<Tent>, Vec<(Uuid, i32)>), XRPCError> {
+) -> Result<(Vec<Tent>, Vec<(String, i32)>), XRPCError> {
     conn.transaction(|conn| {
-        let also_moved = make_room_for_tent(conn, &auth.tent.bonfire, parent_id, position)?;
+        let also_moved = make_room_for_tent(conn, &auth.tent.bonfire, parent, position)?;
 
         let current_date = Utc::now().naive_utc();
 
         Ok((
             diesel::update(crate::schema::cds::tent::table)
-                .filter(cds::tent::id.eq(auth.tent.id))
+                .filter(cds::tent::key.eq(&auth.tent.key))
                 .set((
                     // All the new settings
                     cds::tent::priority.eq(position),
-                    cds::tent::parent.eq(parent_id),
+                    cds::tent::parent.eq(&parent),
                     cds::tent::bonfire.eq(bonfire_id),
                     // Mandatory
                     cds::tent::updated_at.eq(current_date),
@@ -62,18 +61,18 @@ pub fn set_tent_pos_unchecked(
     .map_err(handle_all_db_errors)
 }
 
-pub fn make_room_for_tent(
+pub fn make_room_for_tent<'a>(
     conn: &mut DbConnection,
-    bonfire_id: &str,
-    parent_id: Option<Uuid>,
+    bonfire_id: &'a str,
+    parent: Option<&'a str>,
     position: i32,
-) -> Result<Vec<(Uuid, i32)>, diesel::result::Error> {
+) -> Result<Vec<(String, i32)>, diesel::result::Error> {
     use diesel::sql_types::BigInt;
     use std::ops::Add;
 
     make_room_for_items!(
-        crate::schema::cds::tent::table,
-        crate::schema::cds::tent::id,
+        <String> crate::schema::cds::tent::table,
+        crate::schema::cds::tent::key,
         crate::schema::cds::tent::priority,
         cds::tent::bonfire
             .eq(bonfire_id)
@@ -81,7 +80,7 @@ pub fn make_room_for_tent(
             // It doesn't affect how it appears if it's in different category
             .and(
                 cds::tent::parent
-                    .is_not_distinct_from(parent_id),
+                    .is_not_distinct_from(parent),
             );
         conn,
         position

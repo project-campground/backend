@@ -25,7 +25,7 @@ pub async fn move_tent_to_pos(
             &mut conn,
             &auth,
             &auth.tent.bonfire,
-            auth.tent.parent,
+            auth.tent.parent.as_deref(),
             position,
         )?,
     )

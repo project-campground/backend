@@ -228,7 +228,7 @@ pub async fn on_reactive_data(
                     array_agg(permission::tent.assume_not_null())
                         .window_filter(permission::tent.is_not_null()),
                 ))
-                .first::<(i64, Option<Vec<String>>, Option<Vec<Uuid>>)>(&mut conn)
+                .first::<(i64, Option<Vec<String>>, Option<Vec<String>>)>(&mut conn)
                 .map_err(handle_all_db_errors);
 
             // No permissions to redo
@@ -280,7 +280,7 @@ pub async fn on_reactive_data(
             let permissions_result = &fetch_only_specific_permissions(
                 &campsite_id,
                 &bonfire_id,
-                tent_id,
+                tent_id.as_deref(),
                 &ws_actor,
                 &current_membership.clone().map_or(vec![], |x| {
                     x.roles
@@ -309,8 +309,8 @@ pub async fn on_reactive_data(
                 None => {
                     permissions.bonfires.insert(bonfire_id, aggregated);
                 }
-                Some(tent_id) => {
-                    permissions.tents.insert(tent_id, aggregated);
+                Some(tent_key) => {
+                    permissions.tents.insert(tent_key, aggregated);
                 }
             }
 
@@ -371,7 +371,7 @@ pub async fn on_reactive_data(
         ReactiveSubjectData::Tent {
             campsite_id,
             bonfire_id,
-            tent_id,
+            tent: tent_id,
             binary,
             deleted,
         } => {

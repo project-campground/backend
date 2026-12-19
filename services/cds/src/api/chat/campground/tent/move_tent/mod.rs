@@ -49,7 +49,7 @@ pub async fn move_tent(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                Some(&auth.tent.id)
+                Some(&auth.tent.key)
             )
             .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );

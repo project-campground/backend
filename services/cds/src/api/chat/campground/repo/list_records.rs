@@ -54,7 +54,7 @@ pub async fn list_records<'a>(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                Some(&auth.tent.id)
+                Some(&auth.tent.key)
             )
             .has_permissions(PermissionFlag::VIEW_TENT))?
     );
@@ -75,7 +75,7 @@ pub async fn list_records<'a>(
         .offset(offset)
         .filter(
             tent_record::tent
-                .eq(auth.tent.id)
+                .eq(auth.tent.key)
                 .and(
                     keys.is_empty()
                         .as_sql::<Bool>()

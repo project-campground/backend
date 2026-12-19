@@ -1,7 +1,6 @@
 use campground_lexicon::chat::campground::tent::TentViewBasic;
 use cds_schema::models::cds::Tent;
 use rocket::{State, serde::json::Json};
-use uuid::Uuid;
 
 use crate::{
     api::chat::campground::tent::{
@@ -20,21 +19,15 @@ use crate::{
 pub async fn move_tent_to_parent(
     auth: TentInfo<'_>,
     event_subject: &State<ReactiveSubject>,
-    parent_id: String,
+    parent: String,
     position: i32,
 ) -> Result<Json<TentViewBasic>, XRPCError> {
-    let parent_id = if parent_id == "" {
-        None
-    } else {
-        Some(uuid::Uuid::parse_str(&parent_id).map_err(|_| {
-            XRPCError::BadRequest("Invalid UUID format for category_id".to_string())
-        })?)
-    };
+    let parent = if parent == "" { None } else { Some(parent) };
 
     // Maybe a client had failed checked
-    if parent_id == auth.tent.parent {
+    if parent == auth.tent.parent {
         return Ok(Json(tent_view_basic(&auth.tent)));
-    } else if parent_id == Some(auth.tent.id) {
+    } else if parent == Some(auth.tent.key.clone()) {
         return Err(XRPCError::BadRequest(
             "Cannot set tent as its own parent or descendant".to_string(),
         ));
@@ -42,8 +35,8 @@ pub async fn move_tent_to_parent(
 
     let mut conn = establish_connection().unwrap();
 
-    let result = (if let Some(parent_id) = parent_id {
-        move_tent_to_specified_parent(&mut conn, &auth, parent_id, position)
+    let result = (if let Some(parent) = parent {
+        move_tent_to_specified_parent(&mut conn, &auth, &parent, position)
     } else {
         set_tent_pos_unchecked(&mut conn, &auth, &auth.tent.bonfire, None, position)
     })?;
@@ -51,17 +44,17 @@ pub async fn move_tent_to_parent(
     handle_moved_tents(&auth, event_subject, result)
 }
 
-fn move_tent_to_specified_parent(
+fn move_tent_to_specified_parent<'a>(
     conn: &mut DbConnection,
     auth: &TentInfo<'_>,
-    parent_id: Uuid,
+    parent: &'a str,
     position: i32,
-) -> Result<(Vec<Tent>, Vec<(Uuid, i32)>), XRPCError> {
-    let new_bonfire = check_parent_existence(conn, &auth.campsite, &auth.member, parent_id)?;
+) -> Result<(Vec<Tent>, Vec<(String, i32)>), XRPCError> {
+    let new_bonfire = check_parent_existence(conn, &auth.campsite, &auth.member, parent)?;
 
     if auth.tent.hoist {
         ensure_can_hoist(conn, &auth.campsite.id, &new_bonfire)?;
     }
 
-    set_tent_pos_unchecked(conn, &auth, &new_bonfire, Some(parent_id), position)
+    set_tent_pos_unchecked(conn, &auth, &new_bonfire, Some(parent), position)
 }

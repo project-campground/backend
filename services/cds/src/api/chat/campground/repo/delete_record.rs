@@ -44,7 +44,7 @@ pub async fn delete_record<'a>(
         let record = tent_record::table
             .filter(
                 tent_record::tent
-                    .eq(auth.tent.id)
+                    .eq(&auth.tent.key)
                     .and(tent_record::collection.eq(collection))
                     .and(tent_record::key.eq(key)),
             )
@@ -70,7 +70,7 @@ pub async fn delete_record<'a>(
                     permission.fetch_roles(),
                     &auth.campsite.id,
                     &auth.tent.bonfire,
-                    Some(&auth.tent.id)
+                    Some(&auth.tent.key)
                 )
                 .has_permissions(if record.0.created_by == auth.actor.did {
                     PermissionFlag::VIEW_TENT
@@ -82,7 +82,7 @@ pub async fn delete_record<'a>(
         diesel::delete(tent_record::table)
             .filter(
                 tent_record::tent
-                    .eq(auth.tent.id)
+                    .eq(&auth.tent.key)
                     .and(tent_record::collection.eq(collection))
                     .and(tent_record::key.eq(key)),
             )

@@ -10,7 +10,7 @@ use crate::{
 
 pub fn tent_view_embedded(tent: &Tent) -> TentViewEmbedded {
     return TentViewEmbedded {
-        id: tent.id.clone(),
+        key: tent.key.clone(),
         name: tent.name.clone(),
         description: tent.description.clone(),
         r#type: TentType::from_database(&tent.r#type).to_string(),
@@ -19,10 +19,10 @@ pub fn tent_view_embedded(tent: &Tent) -> TentViewEmbedded {
 
 pub fn tent_view_basic(tent: &Tent) -> TentViewBasic {
     return TentViewBasic {
-        id: tent.id.clone(),
+        key: tent.key.clone(),
         campsite_id: tent.campsite.clone(),
         bonfire_id: tent.bonfire.clone(),
-        parent_id: tent.parent,
+        parent: tent.parent.clone(),
         name: tent.name.clone(),
         description: tent.description.clone(),
         r#type: TentType::from_database(&tent.r#type).to_string(),
@@ -32,10 +32,10 @@ pub fn tent_view_basic(tent: &Tent) -> TentViewBasic {
 
 pub fn tent_view_detailed(tent: &Tent) -> TentViewDetailed {
     return TentViewDetailed {
-        id: tent.id.clone(),
+        key: tent.key.clone(),
         campsite_id: tent.campsite.clone(),
         bonfire_id: tent.bonfire.clone(),
-        parent_id: tent.parent,
+        parent: tent.parent.clone(),
         name: tent.name.clone(),
         description: tent.description.clone(),
         r#type: TentType::from_database(&tent.r#type).to_string(),

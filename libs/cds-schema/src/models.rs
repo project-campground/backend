@@ -288,7 +288,7 @@ pub mod cds {
         pub actor: Option<String>,
 
         pub bonfire: String,
-        pub tent: Option<Uuid>,
+        pub tent: Option<String>,
 
         pub created_by: String,
         pub created_at: NaiveDateTime,
@@ -349,16 +349,16 @@ pub mod cds {
         Serialize,
         Deserialize,
     )]
-    #[diesel(primary_key(id))]
+    #[diesel(primary_key(campsite, key))]
     #[diesel(table_name = crate::schema::cds::tent)]
     #[diesel(check_for_backend(diesel::pg::Pg))]
     #[serde(rename_all = "camelCase")]
     pub struct Tent {
-        pub id: Uuid,
+        pub key: String,
 
         pub campsite: String,
         pub bonfire: String,
-        pub parent: Option<Uuid>,
+        pub parent: Option<String>,
 
         pub name: String,
         #[diesel(column_name = type_)]
@@ -393,7 +393,7 @@ pub mod cds {
     #[diesel(check_for_backend(diesel::pg::Pg))]
     #[serde(rename_all = "camelCase")]
     pub struct TentRecord {
-        pub tent: Uuid,
+        pub tent: String,
         pub campsite: String,
 
         pub key: String,

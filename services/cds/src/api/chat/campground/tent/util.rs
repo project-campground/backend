@@ -3,7 +3,6 @@ use cds_schema::{
     schema::cds,
 };
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl, RunQueryDsl};
-use uuid::Uuid;
 
 use crate::{
     database::DbConnection,
@@ -54,14 +53,14 @@ pub fn check_bonfire_existence(
     return Ok(());
 }
 
-pub fn check_parent_existence(
+pub fn check_parent_existence<'a>(
     conn: &mut DbConnection,
     campsite: &Campsite,
     member: &CampsiteMember,
-    parent_id: Uuid,
+    parent: &'a str,
 ) -> Result<String, XRPCError> {
     let tent_categories = &cds::tent::table
-        .filter(cds::tent::id.eq(parent_id))
+        .filter(cds::tent::key.eq(parent))
         .select((cds::tent::campsite, cds::tent::bonfire))
         .load::<(String, String)>(conn)
         .map_err(handle_select_first_error)?;
@@ -85,7 +84,7 @@ pub fn check_parent_existence(
                 permission.fetch_roles(),
                 &campsite.id,
                 &tent_category.1,
-                Some(&parent_id)
+                Some(parent)
             )
             .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );
@@ -127,7 +126,7 @@ pub fn ensure_can_hoist(
 
 #[macro_export]
 macro_rules! make_room_for_items {
-    ($table: path, $id_column: path, $priority_column: path, $filter: expr; $conn: expr, $position: expr) => {
+    (<$T: tt> $table: path, $id_column: path, $priority_column: path, $filter: expr; $conn: expr, $position: expr) => {
         let items_exist_in_pos = $table
             .filter(
                 $filter
@@ -157,6 +156,6 @@ macro_rules! make_room_for_items {
             )
             .set(($priority_column.eq($priority_column + 1)))
             .returning(($id_column, $priority_column))
-            .load::<(Uuid, i32)>($conn);
+            .load::<($T, i32)>($conn);
     };
 }

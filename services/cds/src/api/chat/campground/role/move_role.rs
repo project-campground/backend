@@ -137,7 +137,7 @@ fn make_room_for_role(
     use std::ops::Add;
 
     make_room_for_items!(
-        crate::schema::cds::role::table,
+        <Uuid> crate::schema::cds::role::table,
         crate::schema::cds::role::id,
         crate::schema::cds::role::priority,
         cds::role::campsite

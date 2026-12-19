@@ -75,7 +75,7 @@ pub async fn get_tents(
 
     // To not filter like a dozen times
     for permission in permissions.clone() {
-        if let Some(tent) = permission.tent {
+        if let Some(tent) = permission.tent.clone() {
             tent_permissions.insert(tent, permission);
         }
     }
@@ -84,7 +84,7 @@ pub async fn get_tents(
         &mut permissions
             .iter()
             .filter(|item| item.tent.is_some())
-            .map(|perm| (perm.tent.unwrap(), perm.permissions as u64)),
+            .map(|perm| (perm.tent.clone().unwrap(), perm.permissions as u64)),
     );
     let allowed_tents = tent_states
         .get_vec(&true)
@@ -102,7 +102,7 @@ pub async fn get_tents(
                 .eq(&auth.bonfire.campsite)
                 .and(tent::bonfire.eq(bonfire_id))
                 .and(get_allowed_or_inherited!(
-                    id: tent::id,
+                    id: tent::key,
                     allowed: &allowed_tents,
                     denied: &denied_tents,
                     inherit: can_view_bonfire
@@ -112,13 +112,13 @@ pub async fn get_tents(
         .map_err(handle_all_db_errors)?
         .iter()
         .map(|tent| TentViewInList {
-            id: tent.id,
+            key: tent.key.clone(),
             name: tent.name.clone(),
-            parent_id: tent.parent.clone(),
+            parent: tent.parent.clone(),
             r#type: TentType::from_database(&tent.r#type).to_string(),
             description: tent.description.to_owned(),
             position: tent.priority,
-            permissions: tent_permissions.get_vec(&tent.id).map_or_else(
+            permissions: tent_permissions.get_vec(&tent.key).map_or_else(
                 || vec![],
                 |tent_permissions| {
                     tent_permissions

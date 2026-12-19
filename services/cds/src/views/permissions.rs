@@ -24,7 +24,7 @@ pub fn permission_view_detailed(
 ) -> PermissionViewDetailed {
     return PermissionViewDetailed {
         bonfire_id: permission.bonfire.clone(),
-        tent_id: permission.tent.clone(),
+        tent: permission.tent.clone(),
 
         member: member
             .map(|member| member_view_author(member.2, profile_view_basic(member.0, member.1))),

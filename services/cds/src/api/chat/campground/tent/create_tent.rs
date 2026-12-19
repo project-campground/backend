@@ -7,7 +7,6 @@ use chrono::Utc;
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl, RunQueryDsl};
 use rocket::{State, serde::json::Json};
 use serde::Deserialize;
-use uuid::Uuid;
 
 use crate::{
     api::chat::campground::tent::util::ensure_can_hoist,
@@ -35,9 +34,10 @@ use crate::{
 #[derive(Deserialize)]
 #[serde(crate = "rocket::serde", rename_all = "camelCase")]
 pub struct CreateTentBody {
+    key: String,
     name: String,
     description: String,
-    parent_id: Option<Uuid>,
+    parent: Option<String>,
     r#type: Nsid,
     position: i32,
     #[serde(default)]
@@ -56,14 +56,18 @@ pub async fn create_tent(
     body: Json<CreateTentBody>,
 ) -> Result<Json<TentViewBasic>> {
     let CreateTentBody {
+        key,
         name,
         description,
-        parent_id,
+        parent,
         r#type,
         position,
         hoist,
     } = &body.into_inner();
 
+    validate_length! {
+        key in 3..32
+    }
     validate_length! {
         name in 3..48
     }
@@ -99,7 +103,7 @@ pub async fn create_tent(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 bonfire_id,
-                parent_id.as_ref()
+                parent.as_deref()
             )
             .has_permissions(
                 PermissionFlag::VIEW_TENT
@@ -112,10 +116,10 @@ pub async fn create_tent(
 
     let tents = &diesel::insert_into(crate::schema::cds::tent::table)
         .values(Tent {
-            id: Uuid::new_v4(),
+            key: key.clone(),
             campsite: campsite_id.to_string(),
             bonfire: bonfire_id.to_string(),
-            parent: parent_id.clone(),
+            parent: parent.clone(),
             name: name.clone(),
             description: description.clone(),
             r#type: TentType::to_database(r#type.into()).to_string(),

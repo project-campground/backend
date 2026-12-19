@@ -60,7 +60,7 @@ pub async fn put_record<'a>(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                Some(&auth.tent.id)
+                Some(&auth.tent.key)
             )
             .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::CREATE_RECORDS))?
     );
@@ -71,7 +71,7 @@ pub async fn put_record<'a>(
         let record = tent_record::table
             .filter(
                 tent_record::tent
-                    .eq(auth.tent.id)
+                    .eq(&auth.tent.key)
                     .and(tent_record::collection.eq(collection))
                     .and(tent_record::key.eq(key)),
             )
@@ -118,7 +118,7 @@ fn update_record<'a>(
     diesel::update(tent_record::table)
         .filter(
             tent_record::tent
-                .eq(auth.tent.id)
+                .eq(&auth.tent.key)
                 .and(tent_record::collection.eq(&record.0.collection))
                 .and(tent_record::key.eq(&record.0.key)),
         )
@@ -143,7 +143,7 @@ fn create_record<'a>(
         .values(TentRecord {
             key: key.to_string(),
             collection: collection.to_string(),
-            tent: auth.tent.id.clone(),
+            tent: auth.tent.key.clone(),
             campsite: auth.campsite.id.clone(),
             created_by: auth.actor.did.clone(),
             created_at: Utc::now().naive_utc(),

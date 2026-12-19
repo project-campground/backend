@@ -22,8 +22,8 @@ pub async fn get_tents(campsite_id: &str, bonfire_id: &str) -> Result<Json<Vec<T
         .expect("Error loading tents")
         .iter()
         .map(|tent| TentViewInList {
-            id: tent.id.clone(),
-            parent_id: tent.parent,
+            key: tent.key.clone(),
+            parent: tent.parent.clone(),
             name: tent.name.clone(),
             description: tent.description.clone(),
             r#type: TentType::from_database(&tent.r#type).to_string(),

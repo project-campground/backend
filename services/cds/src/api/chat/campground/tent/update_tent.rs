@@ -60,7 +60,7 @@ pub async fn update_tent<'a>(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                Some(&auth.tent.id)
+                Some(&auth.tent.key)
             )
             .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );
@@ -75,7 +75,7 @@ pub async fn update_tent<'a>(
     let current_date = Utc::now().naive_utc();
 
     let updated_tents = diesel::update(crate::schema::cds::tent::table)
-        .filter(cds::tent::id.eq(auth.tent.id.clone()))
+        .filter(cds::tent::key.eq(auth.tent.key.clone()))
         .set((
             // All the new settings
             cds::tent::name.eq(name.clone().unwrap_or(&auth.tent.name)),

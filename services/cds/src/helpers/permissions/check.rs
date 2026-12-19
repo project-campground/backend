@@ -100,17 +100,17 @@ pub struct PermissionCheckWithRolesLazy {
     pub with_owner: PermissionCheckWithOwner,
 }
 
-pub fn scoped_permission<T: PermissionCheckWithRoles>(
+pub fn scoped_permission<'a, T: PermissionCheckWithRoles>(
     perm: T,
-    campsite: &str,
-    bonfire: &str,
-    tent: Option<&Uuid>,
-) -> PermissionCheckScoped<T> {
+    campsite: &'a str,
+    bonfire: &'a str,
+    tent: Option<&'a str>,
+) -> PermissionCheckScoped<'a, T> {
     PermissionCheckScoped {
         with_roles: perm,
         campsite: campsite.to_string(),
         bonfire: bonfire.to_string(),
-        tent: tent.cloned(),
+        tent: tent.clone(),
     }
 }
 impl PermissionCheckTestable for PermissionCheckWithRolesEager {
@@ -141,13 +141,13 @@ impl PermissionCheckWithRoles for PermissionCheckWithRolesLazy {
         &self.with_owner.basic.actor
     }
 }
-pub struct PermissionCheckScoped<T: PermissionCheckWithRoles> {
+pub struct PermissionCheckScoped<'a, T: PermissionCheckWithRoles> {
     pub with_roles: T,
     pub campsite: String,
     pub bonfire: String,
-    pub tent: Option<Uuid>,
+    pub tent: Option<&'a str>,
 }
-impl<T: PermissionCheckWithRoles> PermissionCheckScoped<T> {
+impl<'a, T: PermissionCheckWithRoles> PermissionCheckScoped<'a, T> {
     fn get_permissions(&self, flags: u32) -> Result<PermissionState, XRPCError> {
         let perms_vec = fetch_leveled_permissions(
             &self.campsite,
@@ -172,7 +172,7 @@ impl<T: PermissionCheckWithRoles> PermissionCheckScoped<T> {
         ))
     }
 }
-impl<T: PermissionCheckWithRoles> PermissionCheckTestable for PermissionCheckScoped<T> {
+impl<'a, T: PermissionCheckWithRoles> PermissionCheckTestable for PermissionCheckScoped<'a, T> {
     fn get_common_permissions(&self, flags: u32) -> Result<u32, XRPCError> {
         let state = self.get_permissions(flags)?;
 

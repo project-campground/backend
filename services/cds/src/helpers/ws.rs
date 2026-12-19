@@ -7,7 +7,6 @@ use rocket::State;
 use rsky_common::cbor_to_struct;
 use rxrust::Observer;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 use ws::Message;
 
 use crate::{
@@ -23,7 +22,7 @@ use crate::{
 pub struct CampsiteMemberPermissions {
     pub roles: u32,
     pub bonfires: HashMap<String, u64>,
-    pub tents: HashMap<Uuid, u64>,
+    pub tents: HashMap<String, u64>,
 }
 
 pub async fn get_did_from_auth(
@@ -149,7 +148,7 @@ pub fn event_next_tent<T>(
         ReactiveSubjectData::Tent {
             campsite_id: tent.campsite.clone(),
             bonfire_id: tent.bonfire.clone(),
-            tent_id: tent.id,
+            tent: tent.key.clone(),
             deleted,
             binary,
         }

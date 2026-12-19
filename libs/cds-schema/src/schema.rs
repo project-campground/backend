@@ -87,7 +87,7 @@ pub mod cds {
             role -> Nullable<Uuid>,
             actor -> Nullable<Varchar>,
             bonfire -> Varchar,
-            tent -> Nullable<Uuid>,
+            tent -> Nullable<Varchar>,
             created_by -> Varchar,
             created_at -> Timestamp,
             updated_by -> Varchar,
@@ -147,11 +147,11 @@ pub mod cds {
     }
 
     diesel::table! {
-        cds.tent (id) {
-            id -> Uuid,
+        cds.tent (campsite, key) {
+            key -> Varchar,
             campsite -> Varchar,
             bonfire -> Varchar,
-            parent -> Nullable<Uuid>,
+            parent -> Nullable<Varchar>,
             name -> Varchar,
             #[sql_name = "type"]
             type_ -> Varchar,
@@ -167,7 +167,7 @@ pub mod cds {
 
     diesel::table! {
         cds.tent_record (tent, key, collection) {
-            tent -> Uuid,
+            tent -> Varchar,
             campsite -> Varchar,
             key -> Varchar,
             collection -> Varchar,
@@ -184,12 +184,10 @@ pub mod cds {
     diesel::joinable!(member_ban -> campsite (campsite));
     diesel::joinable!(permission -> bonfire (bonfire));
     diesel::joinable!(permission -> campsite (campsite));
-    diesel::joinable!(permission -> tent (tent));
     diesel::joinable!(role -> campsite (campsite));
     diesel::joinable!(tent -> bonfire (bonfire));
     diesel::joinable!(tent -> campsite (campsite));
     diesel::joinable!(tent_record -> campsite (campsite));
-    diesel::joinable!(tent_record -> tent (tent));
 
     diesel::allow_tables_to_appear_in_same_query!(
         actor,

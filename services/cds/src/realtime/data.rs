@@ -62,7 +62,7 @@ pub enum ReactiveSubjectData {
     Tent {
         campsite_id: String,
         bonfire_id: String,
-        tent_id: Uuid,
+        tent: String,
         deleted: bool,
         binary: Vec<u8>,
     },
@@ -86,7 +86,7 @@ pub enum ReactiveSubjectData {
         campsite_id: String,
 
         bonfire_id: String,
-        tent_id: Option<Uuid>,
+        tent_id: Option<String>,
 
         user_id: Option<String>,
         role_id: Option<Uuid>,

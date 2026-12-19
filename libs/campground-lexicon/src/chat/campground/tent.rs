@@ -1,11 +1,9 @@
-use uuid::Uuid;
-
 use crate::chat::campground::permission::PermissionViewEmbedded;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TentViewEmbedded {
-    pub id: Uuid,
+    pub key: String,
 
     pub name: String,
     pub description: String,
@@ -15,8 +13,8 @@ pub struct TentViewEmbedded {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TentViewInList {
-    pub id: Uuid,
-    pub parent_id: Option<Uuid>,
+    pub key: String,
+    pub parent: Option<String>,
 
     pub name: String,
     pub description: String,
@@ -30,10 +28,10 @@ pub struct TentViewInList {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TentViewBasic {
-    pub id: Uuid,
+    pub key: String,
     pub campsite_id: String,
     pub bonfire_id: String,
-    pub parent_id: Option<Uuid>,
+    pub parent: Option<String>,
 
     pub name: String,
     pub description: String,
@@ -45,10 +43,10 @@ pub struct TentViewBasic {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TentViewDetailed {
-    pub id: Uuid,
+    pub key: String,
     pub campsite_id: String,
     pub bonfire_id: String,
-    pub parent_id: Option<Uuid>,
+    pub parent: Option<String>,
 
     pub name: String,
     pub description: String,

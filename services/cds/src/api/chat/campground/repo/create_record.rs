@@ -43,7 +43,7 @@ pub async fn create_record<'a>(
                 permission.fetch_roles(),
                 &auth.campsite.id,
                 &auth.tent.bonfire,
-                Some(&auth.tent.id)
+                Some(&auth.tent.key)
             )
             .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::CREATE_RECORDS))?
     );
@@ -52,7 +52,7 @@ pub async fn create_record<'a>(
 
     let record = diesel::insert_into(tent_record::table)
         .values(TentRecord {
-            tent: auth.tent.id.clone(),
+            tent: auth.tent.key.clone(),
             campsite: auth.campsite.id.clone(),
             key: key.to_string(),
             collection: collection.to_string(),

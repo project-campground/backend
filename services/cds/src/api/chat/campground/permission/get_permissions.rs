@@ -125,7 +125,7 @@ pub async fn get_permissions(
                 campsite: auth.campsite,
                 bonfire: &auth.tent.bonfire,
                 category: auth.tent.category.as_ref(),
-                tent: Some(&auth.tent.id),
+                tent: Some(&auth.tent.key),
                 member: auth.member,
                 non_self: non_self
             )
@@ -135,7 +135,7 @@ pub async fn get_permissions(
                 campsite: auth.campsite,
                 bonfire: &auth.bonfire.id,
                 category: Option::<&Uuid>::None,
-                tent: Option::<&Uuid>::None,
+                tent: Option::<&str>::None,
                 member: auth.member,
                 non_self: non_self
             )

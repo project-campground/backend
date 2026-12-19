@@ -1,7 +1,7 @@
 use atproto_identity::storage_lru::LruDidDocumentStorage;
-use campground_lexicon::chat::campground::campsite::CreateCampsiteOutput;
+use campground_lexicon::chat::campground::campsite::CampsiteViewDetailed;
 use cds_schema::{
-    models::cds::{Bonfire, Campsite, CampsiteMember, Role, Tent},
+    models::cds::{Bonfire, Campsite, CampsiteMember, Role},
     schema::cds::actor,
 };
 use chrono::Utc;
@@ -22,7 +22,6 @@ use crate::{
         campsites::campsite_view_detailed,
         members::member_view_basic,
         roles::{CampsiteRoleFlag, role_view_basic},
-        tents::tent_view_basic,
     },
     xrpc::{
         auth::Authorization,
@@ -48,7 +47,7 @@ pub async fn create_campsite(
     client: &State<Client>,
     did_document_storage: &State<LruDidDocumentStorage>,
     body: Json<CreateCampsiteBody<'_>>,
-) -> Result<Json<CreateCampsiteOutput>> {
+) -> Result<Json<CampsiteViewDetailed>> {
     let CreateCampsiteBody {
         name,
         description,
@@ -104,7 +103,7 @@ pub async fn create_campsite(
         ));
     }
 
-    let (campsite_view, general_tent) = conn
+    let campsite_view = conn
         .transaction(|conn| {
             let mut ticker = Ticker::new();
             let current_date = Utc::now().naive_utc();
@@ -168,7 +167,7 @@ pub async fn create_campsite(
                 .set(actor::campsites.eq(new_campsite_list))
                 .execute(conn)?;
 
-            let home_bonfire = &diesel::insert_into(crate::schema::cds::bonfire::table)
+            diesel::insert_into(crate::schema::cds::bonfire::table)
                 .values(Bonfire {
                     id: ticker.next(Some(campsite_id.clone())).to_string(),
                     campsite: campsite_id.to_string(),
@@ -184,23 +183,6 @@ pub async fn create_campsite(
                     updated_at: current_date,
                 })
                 .get_result::<Bonfire>(conn)?;
-            let general_tent = diesel::insert_into(crate::schema::cds::tent::table)
-                .values(Tent {
-                    id: Uuid::new_v4(),
-                    campsite: campsite.id.clone(),
-                    bonfire: home_bonfire.id.clone(),
-                    parent: None,
-                    name: "General".to_string(),
-                    r#type: "\x02".to_string(),
-                    description: home_bonfire.description.clone(),
-                    priority: 0,
-                    created_by: actor.did.clone(),
-                    created_at: current_date,
-                    updated_by: actor.did.clone(),
-                    updated_at: current_date,
-                    hoist: true,
-                })
-                .get_result::<Tent>(conn)?;
 
             let campsite_view = campsite_view_detailed(
                 campsite,
@@ -208,7 +190,7 @@ pub async fn create_campsite(
                 member_view_basic(owner_member, profile.as_ref(), actor),
             );
 
-            QueryResult::Ok((campsite_view, general_tent))
+            QueryResult::Ok(campsite_view)
         })
         .map_err(handle_all_db_errors)?;
 
@@ -219,8 +201,5 @@ pub async fn create_campsite(
             binary,
         }
     });
-    return Ok(Json(CreateCampsiteOutput {
-        campsite: campsite_view,
-        default_tent: tent_view_basic(&general_tent),
-    }));
+    return Ok(Json(campsite_view));
 }

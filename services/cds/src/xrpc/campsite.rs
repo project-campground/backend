@@ -189,19 +189,6 @@ where
         rocket::outcome::Outcome::Success(CampsiteInfoBasic { actor, auth })
     }
 }
-fn fetch_uuid_from_req<'r>(req: &'r Request<'_>, name: &str) -> Outcome<Uuid, CampsiteError> {
-    let id = try_outcome!(
-        req.query_value::<&str>(name)
-            .map(|x| x.ok())
-            .flatten()
-            .unwrap_outcome(Outcome::Error((
-                Status::BadRequest,
-                CampsiteError::InvalidId
-            )))
-    );
-
-    Uuid::parse_str(id).outcome(|_| Outcome::Error((Status::BadRequest, CampsiteError::InvalidId)))
-}
 #[rocket::async_trait]
 impl<'r, 'a> FromRequest<'r> for TentInfo<'a>
 where
@@ -222,13 +209,21 @@ where
                 .outcome(|_| Outcome::Error((Status::Unauthorized, CampsiteError::NotOnInstance)))
         );
 
-        let tent_id = try_outcome!(fetch_uuid_from_req(req, "tent_id"));
+        let tent_id = try_outcome!(
+            req.query_value::<&str>("tent_id")
+                .map(|x| x.ok())
+                .flatten()
+                .unwrap_outcome(Outcome::Error((
+                    Status::BadRequest,
+                    CampsiteError::InvalidId
+                )))
+        );
 
         let mut conn = establish_connection().unwrap();
 
         let tent = try_outcome!(
             crate::schema::cds::tent::table
-                .filter(crate::schema::cds::tent::id.eq(tent_id))
+                .filter(crate::schema::cds::tent::key.eq(tent_id))
                 .first::<Tent>(&mut conn)
                 .outcome(|err| match err {
                     NotFound => Outcome::Error((Status::NotFound, CampsiteError::NoSuchCampsite)),

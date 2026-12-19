@@ -29,9 +29,7 @@ pub struct UpdatePermissionBody {
 #[derive(FromForm)]
 pub struct UpdatePermissionsQuery {
     #[allow(dead_code)]
-    tent_id: Option<Uuid>,
-    #[allow(dead_code)]
-    category_id: Option<Uuid>,
+    tent_id: Option<String>,
     #[allow(dead_code)]
     bonfire_id: Option<String>,
     actor: Option<String>,
@@ -126,7 +124,7 @@ pub fn update_permission_in_database<'a>(
     event_subject: &State<ReactiveSubject>,
     auth: OneOfInfo<'a>,
     target_roles: Vec<Uuid>,
-    tent_id: &Option<Uuid>,
+    tent_id: &Option<String>,
     role_id: Option<&Uuid>,
     user_id: Option<&String>,
     permissions: u64,
@@ -191,7 +189,7 @@ pub fn update_permission_in_database<'a>(
         ReactiveSubjectData::CampsitePermissionUpdated {
             campsite_id: campsite_id.clone(),
             bonfire_id: bonfire_id.clone(),
-            tent_id: *tent_id,
+            tent_id: tent_id.clone(),
             user_id: user_id.cloned(),
             role_id: role_id.cloned(),
             binary,
@@ -205,7 +203,7 @@ pub fn delete_permission(
     conn: &mut DbConnection,
     campsite_id: String,
     bonfire_id: String,
-    tent_id: Option<Uuid>,
+    tent_id: Option<String>,
     role_id: Option<Uuid>,
     user_id: Option<String>,
 ) -> Result<Vec<Permission>, diesel::result::Error> {
@@ -228,7 +226,7 @@ pub fn create_or_update_permission(
     created_by: String,
     campsite_id: String,
     bonfire_id: String,
-    tent_id: Option<Uuid>,
+    tent_id: Option<String>,
     role_id: Option<Uuid>,
     user_id: Option<String>,
     permissions: u64,
