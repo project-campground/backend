@@ -38,13 +38,13 @@ pub struct UpdateCampsiteBody<'a> {
 }
 
 #[post(
-    "/xrpc/chat.campground.campsite.updateCampsite?<campsite_id>",
+    "/xrpc/chat.campground.campsite.updateCampsite?<campsite>",
     data = "<body>"
 )]
 pub async fn update_campsite(
     auth: CampsiteInfo<'_>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
+    campsite: &str,
     body: Json<UpdateCampsiteBody<'_>>,
 ) -> Result<Json<CampsiteViewBasic>> {
     let UpdateCampsiteBody {
@@ -96,7 +96,7 @@ pub async fn update_campsite(
     let current_date = Utc::now().naive_utc();
 
     let campsite = diesel::update(cds::campsite::table)
-        .filter(cds::campsite::id.eq(campsite_id))
+        .filter(cds::campsite::id.eq(campsite))
         .set((
             cds::campsite::name.eq(name.unwrap_or(auth.campsite.name.as_str())),
             cds::campsite::description

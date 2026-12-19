@@ -13,11 +13,11 @@ use crate::{
     },
 };
 
-#[post("/xrpc/chat.campground.campsite.deleteCampsite?<campsite_id>")]
+#[post("/xrpc/chat.campground.campsite.deleteCampsite?<campsite>")]
 pub async fn delete_campsite(
     auth: CampsiteInfo<'_>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
+    campsite: &str,
 ) -> Result<Json<CampsiteLeftOutput>> {
     if auth.campsite.owner != auth.member.actor {
         return Err(XRPCError::Forbidden(
@@ -29,15 +29,15 @@ pub async fn delete_campsite(
 
     conn.transaction(|conn| {
         diesel::delete(cds::campsite::table)
-            .filter(cds::campsite::id.eq(campsite_id))
+            .filter(cds::campsite::id.eq(campsite))
             .execute(conn)?;
 
         diesel::update(cds::actor::table)
-            .filter(cds::actor::campsites.contains(vec![campsite_id]))
-            .set(cds::actor::campsites.eq(diesel::dsl::array_remove(
-                cds::actor::campsites,
-                campsite_id,
-            )))
+            .filter(cds::actor::campsites.contains(vec![campsite]))
+            .set(
+                cds::actor::campsites
+                    .eq(diesel::dsl::array_remove(cds::actor::campsites, campsite)),
+            )
             .execute(conn)
     })
     .map_err(handle_all_db_errors)?;
@@ -47,11 +47,11 @@ pub async fn delete_campsite(
         &auth.campsite.id,
         "CampsiteLeft",
         &CampsiteLeftOutput {
-            id: campsite_id.to_string(),
+            id: campsite.to_string(),
         },
     );
 
     return Ok(Json(CampsiteLeftOutput {
-        id: campsite_id.to_string(),
+        id: campsite.to_string(),
     }));
 }

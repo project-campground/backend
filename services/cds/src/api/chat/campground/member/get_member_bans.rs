@@ -29,7 +29,7 @@ pub async fn get_member_bans<'a>(
     let CampsiteItemListQuery {
         limit,
         offset,
-        campsite_id,
+        campsite,
     } = queries;
 
     expect_permission!(
@@ -43,7 +43,7 @@ pub async fn get_member_bans<'a>(
     let mut conn = establish_connection().unwrap();
 
     let member_bans = member_ban::table
-        .filter(member_ban::campsite.eq(campsite_id))
+        .filter(member_ban::campsite.eq(campsite))
         .limit(limit)
         .offset(offset)
         .left_join(cds::profile::table.on(cds::profile::actor.eq(member_ban::target)))

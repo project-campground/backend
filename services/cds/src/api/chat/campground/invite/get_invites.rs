@@ -31,7 +31,7 @@ pub async fn get_invites<'a>(
     let CampsiteItemListQuery {
         limit,
         offset,
-        campsite_id,
+        campsite,
     } = queries;
 
     expect_permission!(
@@ -44,7 +44,7 @@ pub async fn get_invites<'a>(
 
     let mut conn = establish_connection().unwrap();
     let invites = campsite_invite::table
-        .filter(campsite_invite::campsite.eq(campsite_id))
+        .filter(campsite_invite::campsite.eq(campsite))
         .order_by(campsite_invite::created_at.desc())
         .limit(limit)
         .offset(offset)

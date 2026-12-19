@@ -10,6 +10,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
+    api::chat::campground::query::RoleReferenceQuery,
     database::{DbConnection, campsites::get_roles_from_db, establish_connection},
     expect_permission,
     helpers::{
@@ -36,29 +37,21 @@ pub struct MoveRoleBody {
 }
 
 #[allow(unused_variables)]
-#[post(
-    "/xrpc/chat.campground.role.moveRole?<campsite_id>&<role_id>",
-    data = "<body>"
-)]
-pub async fn move_role(
-    auth: CampsiteInfo<'_>,
+#[post("/xrpc/chat.campground.role.moveRole?<query..>", data = "<body>")]
+pub async fn move_role<'a>(
+    auth: CampsiteInfo<'a>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
-    role_id: &str,
+    query: RoleReferenceQuery<'a>,
     body: Json<MoveRoleBody>,
 ) -> Result<Json<RoleViewBasic>> {
     let MoveRoleBody { position } = &body.into_inner();
 
     let mut conn = establish_connection().unwrap();
 
-    // Can be given invalid UUID; Be descriptive
-    let role_id_uuid = Uuid::try_parse(role_id)
-        .map_err(|_| XRPCError::BadRequest("Expected 'id' query to be a valid UUID".to_string()))?;
-
     // Make sure the role exists
-    let roles = get_roles_from_db(campsite_id)?;
+    let roles = get_roles_from_db(query.campsite)?;
 
-    let given_role = roles.iter().find(|x| x.id == role_id_uuid);
+    let given_role = roles.iter().find(|x| x.id == query.role);
     if given_role.is_none() {
         return Err(XRPCError::NotFound);
     }
@@ -100,12 +93,12 @@ pub async fn move_role(
 
     let updated_roles = conn
         .transaction(|conn| {
-            make_room_for_role(conn, campsite_id, *position)?;
+            make_room_for_role(conn, query.campsite, *position)?;
 
             let current_date = Utc::now().naive_utc();
 
             diesel::update(role::table)
-                .filter(role::id.eq(role_id_uuid))
+                .filter(role::id.eq(query.role))
                 .set((
                     // Mandatory
                     role::updated_by.eq(&auth.actor.did),

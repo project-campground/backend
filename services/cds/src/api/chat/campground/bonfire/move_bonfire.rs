@@ -11,6 +11,7 @@ use rocket::{State, serde::json::Json};
 use serde::Deserialize;
 
 use crate::{
+    api::chat::campground::query::BonfireReferenceQuery,
     database::{DbConnection, establish_connection},
     expect_permission,
     helpers::{
@@ -32,14 +33,11 @@ pub struct MoveBonfireBody {
     position: i32,
 }
 
-#[post(
-    "/xrpc/chat.campground.bonfire.moveBonfire?<bonfire_id>",
-    data = "<body>"
-)]
-pub async fn move_bonfire(
-    auth: BonfireInfo<'_>,
+#[post("/xrpc/chat.campground.bonfire.moveBonfire?<query..>", data = "<body>")]
+pub async fn move_bonfire<'a>(
+    auth: BonfireInfo<'a>,
     event_subject: &State<ReactiveSubject>,
-    bonfire_id: &str,
+    query: BonfireReferenceQuery<'a>,
     body: Json<MoveBonfireBody>,
 ) -> Result<Json<BonfireViewBasic>> {
     let MoveBonfireBody { position } = &body.into_inner();
@@ -54,7 +52,7 @@ pub async fn move_bonfire(
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
                 &auth.campsite.id,
-                bonfire_id,
+                query.bonfire,
                 None
             )
             .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_BONFIRES))?
@@ -72,7 +70,7 @@ pub async fn move_bonfire(
                 .filter(
                     cds::bonfire::campsite
                         .eq(&auth.bonfire.campsite)
-                        .and(cds::bonfire::id.eq(bonfire_id)),
+                        .and(cds::bonfire::id.eq(query.bonfire)),
                 )
                 .set((
                     cds::bonfire::priority.eq(position),

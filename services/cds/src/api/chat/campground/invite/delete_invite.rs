@@ -26,12 +26,12 @@ use crate::{
     },
 };
 
-#[post("/xrpc/chat.campground.invite.deleteInvite?<campsite_id>&<invite_id>")]
+#[post("/xrpc/chat.campground.invite.deleteInvite?<campsite>&<invite>")]
 pub async fn delete_invite(
     auth: CampsiteInfo<'_>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
-    invite_id: &str,
+    campsite: &str,
+    invite: Uuid,
 ) -> Result<Json<CampsiteInviteViewCampsite>> {
     expect_permission!(
         PermissionCheck::member(&auth.member)
@@ -43,12 +43,8 @@ pub async fn delete_invite(
 
     let mut conn = establish_connection().unwrap();
 
-    let uuid = Uuid::try_parse(invite_id).map_err(|_| {
-        XRPCError::BadRequest("Invalid 'invite_id' format. Expected UUID".to_string())
-    })?;
-
     let invite = &campsite_invite::table
-        .filter(campsite_invite::id.eq(uuid))
+        .filter(campsite_invite::id.eq(invite))
         .inner_join(
             crate::schema::cds::actor::table
                 .on(crate::schema::cds::actor::did.eq(campsite_invite::created_by)),
@@ -57,7 +53,7 @@ pub async fn delete_invite(
         .first::<(CampsiteInvite, Actor, Option<Profile>)>(&mut conn)
         .map_err(handle_select_first_error)?;
 
-    if invite.0.campsite != campsite_id {
+    if invite.0.campsite != campsite {
         return Err(XRPCError::NotFound);
     }
 

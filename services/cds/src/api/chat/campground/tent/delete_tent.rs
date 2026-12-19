@@ -1,10 +1,11 @@
 #![allow(unused_variables)]
 use campground_lexicon::chat::campground::tent::TentViewBasic;
 use cds_schema::schema::cds::tent;
-use diesel::{Connection, ExpressionMethods, RunQueryDsl};
+use diesel::{BoolExpressionMethods, Connection, ExpressionMethods, RunQueryDsl};
 use rocket::{State, serde::json::Json};
 
 use crate::{
+    api::chat::campground::query::TentReferenceQuery,
     database::establish_connection,
     expect_permission,
     helpers::{
@@ -20,11 +21,11 @@ use crate::{
     xrpc::{campsite::TentInfo, error::Result},
 };
 
-#[post("/xrpc/chat.campground.tent.deleteTent?<tent_id>")]
-pub async fn delete_tent(
-    auth: TentInfo<'_>,
+#[post("/xrpc/chat.campground.tent.deleteTent?<query..>")]
+pub async fn delete_tent<'a>(
+    auth: TentInfo<'a>,
     event_subject: &State<ReactiveSubject>,
-    tent_id: &str,
+    query: TentReferenceQuery<'a>,
 ) -> Result<Json<TentViewBasic>> {
     expect_permission!(
         PermissionCheck::member(&auth.member)
@@ -41,7 +42,11 @@ pub async fn delete_tent(
 
     conn.transaction(|conn| {
         diesel::delete(tent::table)
-            .filter(tent::key.eq(&auth.tent.key))
+            .filter(
+                tent::key
+                    .eq(query.tent)
+                    .and(tent::campsite.eq(query.campsite)),
+            )
             .execute(conn)
     })
     .map_err(handle_all_db_errors)?;

@@ -28,12 +28,12 @@ pub struct UpdateMemberBody {
 }
 
 #[post(
-    "/xrpc/chat.campground.member.updateMember?<campsite_id>&<actor>",
+    "/xrpc/chat.campground.member.updateMember?<campsite>&<actor>",
     data = "<body>"
 )]
 pub async fn update_member(
     auth: CampsiteInfo<'_>,
-    campsite_id: &str,
+    campsite: &str,
     actor: &str,
     body: Json<UpdateMemberBody>,
 ) -> Result<Json<MemberViewDetailed>> {
@@ -56,7 +56,7 @@ pub async fn update_member(
     let (member, actor_db, profile) = crate::schema::cds::campsite_member::table
         .filter(
             crate::schema::cds::campsite_member::campsite
-                .eq(campsite_id)
+                .eq(campsite)
                 .and(crate::schema::cds::campsite_member::actor.eq(actor)),
         )
         .inner_join(
@@ -70,7 +70,7 @@ pub async fn update_member(
     let updated_members = diesel::update(campsite_member::table)
         .filter(
             campsite_member::campsite
-                .eq(campsite_id)
+                .eq(campsite)
                 .and(campsite_member::actor.eq(&member.actor)),
         )
         .set((

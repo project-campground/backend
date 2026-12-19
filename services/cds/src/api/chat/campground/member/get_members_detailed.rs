@@ -29,7 +29,7 @@ pub async fn get_members_detailed<'a>(
     let CampsiteItemListQuery {
         limit,
         offset,
-        campsite_id,
+        campsite,
     } = queries;
 
     expect_permission!(
@@ -46,7 +46,7 @@ pub async fn get_members_detailed<'a>(
     let mut conn = establish_connection().unwrap();
 
     let members = crate::schema::cds::campsite_member::table
-        .filter(crate::schema::cds::campsite_member::campsite.eq(campsite_id))
+        .filter(crate::schema::cds::campsite_member::campsite.eq(campsite))
         .limit(limit)
         .offset(offset)
         .inner_join(

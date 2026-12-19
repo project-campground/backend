@@ -12,29 +12,29 @@ use crate::{
     xrpc::{campsite::CampsiteInfoBasic, error::Result},
 };
 
-#[get("/xrpc/chat.campground.campsite.getCampsite?<campsite_id>")]
+#[get("/xrpc/chat.campground.campsite.getCampsite?<campsite>")]
 pub async fn get_campsite(
     auth: CampsiteInfoBasic<'_>,
-    campsite_id: &str,
+    campsite: &str,
 ) -> Result<Json<CampsiteViewDetailed>> {
     let mut conn = establish_connection().unwrap();
 
     // Outdated-ish data doesn't matter that much here
-    let campsite = crate::schema::cds::campsite::table
-        .filter(crate::schema::cds::campsite::id.eq(campsite_id))
+    let campsite_item = crate::schema::cds::campsite::table
+        .filter(crate::schema::cds::campsite::id.eq(campsite))
         .first::<Campsite>(&mut conn)
         .map_err(handle_select_first_error)?;
     let roles = crate::schema::cds::role::table
-        .filter(crate::schema::cds::role::campsite.eq(campsite_id))
+        .filter(crate::schema::cds::role::campsite.eq(campsite))
         .load::<Role>(&mut conn)
         .map_err(handle_select_first_error)?
         .iter()
         .map(role_view_basic)
         .collect::<Vec<RoleViewBasic>>();
 
-    let (member, member_profile) = get_full_campsite_member(campsite_id, &auth.actor.did)?;
+    let (member, member_profile) = get_full_campsite_member(campsite, &auth.actor.did)?;
     let campsite_view = campsite_view_detailed(
-        &campsite,
+        &campsite_item,
         roles,
         member_view_basic(&member, member_profile.as_ref(), &auth.actor),
     );

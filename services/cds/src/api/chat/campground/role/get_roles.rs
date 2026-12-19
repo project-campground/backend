@@ -10,15 +10,15 @@ use crate::{
     xrpc::{campsite::CampsiteInfoBasic, error::Result},
 };
 
-#[get("/xrpc/chat.campground.role.getRoles?<campsite_id>")]
+#[get("/xrpc/chat.campground.role.getRoles?<campsite>")]
 pub async fn get_roles(
     _auth: CampsiteInfoBasic<'_>,
-    campsite_id: &str,
+    campsite: &str,
 ) -> Result<Json<GetRolesOutput>> {
     let mut conn = establish_connection().unwrap();
 
     let roles = crate::schema::cds::role::table
-        .filter(crate::schema::cds::role::campsite.eq(campsite_id))
+        .filter(crate::schema::cds::role::campsite.eq(campsite))
         .load::<Role>(&mut conn)
         .map_err(handle_select_first_error)?
         .iter()

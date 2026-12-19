@@ -20,10 +20,10 @@ use crate::{
     xrpc::{campsite::CampsiteInfo, error::Result},
 };
 
-#[get("/xrpc/chat.campground.member.getMemberBan?<campsite_id>&<actor>")]
+#[get("/xrpc/chat.campground.member.getMemberBan?<campsite>&<actor>")]
 pub async fn get_member_ban(
     auth: CampsiteInfo<'_>,
-    campsite_id: &str,
+    campsite: &str,
     actor: &str,
 ) -> Result<Json<MemberBanView>> {
     expect_permission!(
@@ -39,7 +39,7 @@ pub async fn get_member_ban(
     let member_ban = member_ban::table
         .filter(
             member_ban::campsite
-                .eq(campsite_id)
+                .eq(campsite)
                 .and(member_ban::target.eq(actor)),
         )
         .left_join(cds::profile::table.on(cds::profile::actor.eq(member_ban::target)))

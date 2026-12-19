@@ -42,7 +42,7 @@ pub struct CreateBanBody<'a> {
 }
 
 #[post(
-    "/xrpc/chat.campground.member.banMember?<campsite_id>&<actor>",
+    "/xrpc/chat.campground.member.banMember?<campsite>&<actor>",
     data = "<body>"
 )]
 pub async fn ban_member<'a>(
@@ -50,7 +50,7 @@ pub async fn ban_member<'a>(
     event_subject: &State<ReactiveSubject>,
     client: &State<Client>,
     did_document_storage: &State<LruDidDocumentStorage>,
-    campsite_id: &str,
+    campsite: &str,
     actor: &str,
     body: Json<CreateBanBody<'a>>,
 ) -> Result<Json<MemberBanView>> {
@@ -78,7 +78,7 @@ pub async fn ban_member<'a>(
 
     // Make sure the role exists
     let all_roles = role::table
-        .filter(role::campsite.eq(campsite_id))
+        .filter(role::campsite.eq(campsite))
         .load::<Role>(&mut conn)
         .map_err(handle_select_first_error)?;
 
@@ -92,7 +92,7 @@ pub async fn ban_member<'a>(
         .left_join(
             campsite_member::table.on(profile::actor
                 .eq(campsite_member::actor)
-                .and(campsite_member::campsite.eq(campsite_id))),
+                .and(campsite_member::campsite.eq(campsite))),
         )
         .load::<(Profile, Option<CampsiteMember>)>(&mut conn)
         .map_err(handle_select_first_error)?;

@@ -25,13 +25,13 @@ pub async fn get_members_any<'a>(
     let CampsiteItemListQuery {
         limit,
         offset,
-        campsite_id,
+        campsite,
     } = queries;
 
     let mut conn = establish_connection().unwrap();
 
     let members = crate::schema::cds::campsite_member::table
-        .filter(crate::schema::cds::campsite_member::campsite.eq(campsite_id))
+        .filter(crate::schema::cds::campsite_member::campsite.eq(campsite))
         .limit(limit)
         .offset(offset)
         .inner_join(
@@ -49,12 +49,12 @@ pub async fn get_members_any<'a>(
 }
 
 #[get(
-    "/xrpc/chat.campground.campsite.getMembers?<campsite_id>&<actors>",
+    "/xrpc/chat.campground.campsite.getMembers?<campsite>&<actors>",
     rank = 2
 )]
 pub async fn get_members_given(
     _auth: CampsiteInfoBasic<'_>,
-    campsite_id: &str,
+    campsite: &str,
     actors: Vec<&str>,
 ) -> Result<Json<GetMembersOutput<MemberViewBasic>>> {
     let actors = deduplicate_list(lower_list(actors));
@@ -69,7 +69,7 @@ pub async fn get_members_given(
     let members = crate::schema::cds::campsite_member::table
         .filter(
             crate::schema::cds::campsite_member::campsite
-                .eq(campsite_id)
+                .eq(campsite)
                 .and(crate::schema::cds::campsite_member::actor.eq_any(actors)),
         )
         .inner_join(

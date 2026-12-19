@@ -25,23 +25,19 @@ use crate::{
     },
 };
 
-#[post("/xrpc/chat.campground.invite.useInvite?<invite_id>")]
+#[post("/xrpc/chat.campground.invite.useInvite?<invite>")]
 pub async fn use_invite(
     auth: Authorization<'_>,
     event_subject: &State<ReactiveSubject>,
-    invite_id: &str,
+    invite: Uuid,
 ) -> Result<Json<CampsiteViewBasic>> {
     let mut conn = establish_connection().unwrap();
     let (actor, profile) = &get_profile(auth.client, auth.did_document_storage, &auth.actor_did)
         .await
         .map_err(|_| XRPCError::Unauthorized)?;
 
-    let uuid = Uuid::try_parse(invite_id).map_err(|_| {
-        XRPCError::BadRequest("Invalid 'invite_id' format. Expected UUID".to_string())
-    })?;
-
     let (invite, campsite) = campsite_invite::table
-        .filter(campsite_invite::id.eq(uuid))
+        .filter(campsite_invite::id.eq(invite))
         .inner_join(cds::campsite::table.on(cds::campsite::id.eq(campsite_invite::campsite)))
         .first::<(CampsiteInvite, Campsite)>(&mut conn)
         .map_err(handle_select_first_error)?;
@@ -114,7 +110,7 @@ pub async fn use_invite(
                     actor: auth.actor_did,
                     campsite: invite.campsite,
                     joined_at: current_date,
-                    used_invite: Some(uuid),
+                    used_invite: Some(invite.id),
                     nickname: None,
                     roles: auto_roles,
                 })

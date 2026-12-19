@@ -20,13 +20,13 @@ use crate::{
     xrpc::{campsite::CampsiteInfo, error::Result},
 };
 
-#[get("/xrpc/chat.campground.bonfire.getBonfires?<campsite_id>")]
+#[get("/xrpc/chat.campground.bonfire.getBonfires?<campsite>")]
 pub async fn get_bonfires(
     auth: CampsiteInfo<'_>,
-    campsite_id: &str,
+    campsite: &str,
 ) -> Result<Json<Vec<BonfireViewInList>>> {
     if auth.member.actor == auth.campsite.owner {
-        return get_bonfire_no_checks(campsite_id).await;
+        return get_bonfire_no_checks(campsite).await;
     }
 
     let mut conn = establish_connection().unwrap();
@@ -40,12 +40,12 @@ pub async fn get_bonfires(
 
     let (bonfires, bonfire_perms) = conn
         .transaction(|conn| {
-            let role_permissions = get_role_permissions_from_db(conn, campsite_id, &roles)?;
+            let role_permissions = get_role_permissions_from_db(conn, campsite, &roles)?;
             let role_allows =
                 (role_permissions & PermissionFlag::VIEW_TENT) == PermissionFlag::VIEW_TENT;
 
             let fetched_permissions =
-                get_bonfire_perms(conn, campsite_id, &roles, &auth.member.actor)?;
+                get_bonfire_perms(conn, campsite, &roles, &auth.member.actor)?;
 
             let bonfire_states = &get_allowed_and_denied_item_ids(
                 &mut fetched_permissions
@@ -72,7 +72,7 @@ pub async fn get_bonfires(
                 crate::schema::cds::bonfire::table
                     .filter(
                         // Scoping
-                        crate::schema::cds::bonfire::campsite.eq(campsite_id).and(
+                        crate::schema::cds::bonfire::campsite.eq(campsite).and(
                             // Home always displayed
                             crate::schema::cds::bonfire::home.or(get_allowed_or_inherited!(
                                 id: crate::schema::cds::bonfire::id,

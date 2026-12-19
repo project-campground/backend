@@ -3,8 +3,11 @@ use rocket::{State, serde::json::Json};
 use serde::Deserialize;
 
 use crate::{
-    api::chat::campground::tent::move_tent::{
-        bonfire::move_tent_to_bonfire, parent::move_tent_to_parent, position::move_tent_to_pos,
+    api::chat::campground::{
+        query::TentReferenceQuery,
+        tent::move_tent::{
+            bonfire::move_tent_to_bonfire, parent::move_tent_to_parent, position::move_tent_to_pos,
+        },
     },
     expect_permission,
     helpers::permissions::{
@@ -35,11 +38,11 @@ pub enum MoveTentBody {
 }
 
 #[allow(unused_variables)]
-#[post("/xrpc/chat.campground.tent.moveTent?<tent_id>", data = "<body>")]
-pub async fn move_tent(
-    auth: TentInfo<'_>,
+#[post("/xrpc/chat.campground.tent.moveTent?<query..>", data = "<body>")]
+pub async fn move_tent<'a>(
+    auth: TentInfo<'a>,
     event_subject: &State<ReactiveSubject>,
-    tent_id: &str,
+    query: TentReferenceQuery<'a>,
     body: Json<MoveTentBody>,
 ) -> Result<Json<TentViewBasic>> {
     expect_permission!(

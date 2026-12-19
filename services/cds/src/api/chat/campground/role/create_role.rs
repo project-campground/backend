@@ -32,11 +32,11 @@ pub struct CreateRoleBody {
     permissions: u32,
 }
 
-#[post("/xrpc/chat.campground.role.createRole?<campsite_id>", data = "<body>")]
+#[post("/xrpc/chat.campground.role.createRole?<campsite>", data = "<body>")]
 pub async fn create_role(
     auth: CampsiteInfo<'_>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
+    campsite: &str,
     body: Json<CreateRoleBody>,
 ) -> Result<Json<RoleViewBasic>> {
     let CreateRoleBody {
@@ -84,7 +84,7 @@ pub async fn create_role(
     let role = &diesel::insert_into(crate::schema::cds::role::table)
         .values(Role {
             id: Uuid::new_v4(),
-            campsite: campsite_id.to_string(),
+            campsite: campsite.to_string(),
             name: name.clone(),
             colors: colors.clone().map_or(vec![], |colors| {
                 colors

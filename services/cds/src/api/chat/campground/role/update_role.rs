@@ -4,10 +4,11 @@ use chrono::Utc;
 use diesel::{ExpressionMethods, RunQueryDsl};
 use rocket::{State, serde::json::Json};
 use serde::Deserialize;
-use uuid::Uuid;
 
 use crate::{
-    api::chat::campground::role::create_role::ensure_user_has_manage_role_permission,
+    api::chat::campground::{
+        query::RoleReferenceQuery, role::create_role::ensure_user_has_manage_role_permission,
+    },
     database::{campsites::get_roles_from_db, establish_connection},
     helpers::{api::handle_select_first_error, ws::event_next_campsite},
     realtime::data::ReactiveSubject,
@@ -29,16 +30,11 @@ pub struct UpdateRoleBody {
     permissions: u32,
 }
 
-#[allow(unused_variables)]
-#[post(
-    "/xrpc/chat.campground.role.updateRole?<campsite_id>&<role_id>",
-    data = "<body>"
-)]
-pub async fn update_role(
-    auth: CampsiteInfo<'_>,
+#[post("/xrpc/chat.campground.role.updateRole?<query..>", data = "<body>")]
+pub async fn update_role<'a>(
+    auth: CampsiteInfo<'a>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
-    role_id: &str,
+    query: RoleReferenceQuery<'a>,
     body: Json<UpdateRoleBody>,
 ) -> Result<Json<RoleViewBasic>> {
     let UpdateRoleBody {
@@ -61,14 +57,10 @@ pub async fn update_role(
 
     let mut conn = establish_connection().unwrap();
 
-    // Can be given invalid UUID; Be descriptive
-    let role_id_uuid = Uuid::try_parse(role_id)
-        .map_err(|_| XRPCError::BadRequest("Expected 'id' query to be a valid UUID".to_string()))?;
-
     let roles = &get_roles_from_db(&auth.campsite.id)?;
     let role = roles
         .iter()
-        .find(|x| x.id == role_id_uuid)
+        .find(|x| x.id == query.role)
         .ok_or(XRPCError::NotFound)?;
 
     ensure_user_has_manage_role_permission(&auth.campsite, &auth.member, &roles, permissions)?;

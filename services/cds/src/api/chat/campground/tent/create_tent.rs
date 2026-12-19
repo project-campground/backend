@@ -45,14 +45,14 @@ pub struct CreateTentBody {
 }
 
 #[post(
-    "/xrpc/chat.campground.tent.createTent?<campsite_id>&<bonfire_id>",
+    "/xrpc/chat.campground.tent.createTent?<campsite>&<bonfire>",
     data = "<body>"
 )]
 pub async fn create_tent(
     auth: BonfireInfo<'_>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
-    bonfire_id: &str,
+    campsite: &str,
+    bonfire: &str,
     body: Json<CreateTentBody>,
 ) -> Result<Json<TentViewBasic>> {
     let CreateTentBody {
@@ -80,8 +80,8 @@ pub async fn create_tent(
     cds::bonfire::table
         .filter(
             cds::bonfire::id
-                .eq(bonfire_id)
-                .and(cds::bonfire::campsite.eq(campsite_id)),
+                .eq(bonfire)
+                .and(cds::bonfire::campsite.eq(campsite)),
         )
         .first::<Bonfire>(&mut conn)
         .map_err(handle_select_first_error)?;
@@ -102,7 +102,7 @@ pub async fn create_tent(
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
                 &auth.campsite.id,
-                bonfire_id,
+                bonfire,
                 parent.as_deref()
             )
             .has_permissions(
@@ -117,8 +117,8 @@ pub async fn create_tent(
     let tents = &diesel::insert_into(crate::schema::cds::tent::table)
         .values(Tent {
             key: key.clone(),
-            campsite: campsite_id.to_string(),
-            bonfire: bonfire_id.to_string(),
+            campsite: campsite.to_string(),
+            bonfire: bonfire.to_string(),
             parent: parent.clone(),
             name: name.clone(),
             description: description.clone(),

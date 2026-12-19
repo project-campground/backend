@@ -25,11 +25,11 @@ use crate::{
     },
 };
 
-#[post("/xrpc/chat.campground.member.deleteMemberBan?<campsite_id>&<actor>")]
+#[post("/xrpc/chat.campground.member.deleteMemberBan?<campsite>&<actor>")]
 pub async fn delete_member_ban(
     auth: CampsiteInfo<'_>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
+    campsite: &str,
     actor: &str,
 ) -> Result<Json<MemberBanView>> {
     if actor == auth.actor.did {
@@ -51,7 +51,7 @@ pub async fn delete_member_ban(
     let (member_ban, profile, target_actor) = member_ban::table
         .filter(
             member_ban::campsite
-                .eq(campsite_id)
+                .eq(campsite)
                 .and(member_ban::target.eq(actor)),
         )
         .left_join(cds::profile::table.on(cds::profile::actor.eq(member_ban::target)))
@@ -62,7 +62,7 @@ pub async fn delete_member_ban(
     diesel::delete(member_ban::table)
         .filter(
             member_ban::campsite
-                .eq(campsite_id)
+                .eq(campsite)
                 .and(member_ban::target.eq(actor)),
         )
         .execute(&mut conn)

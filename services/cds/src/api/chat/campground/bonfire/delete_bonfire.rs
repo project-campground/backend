@@ -4,6 +4,7 @@ use diesel::{BoolExpressionMethods, ExpressionMethods, RunQueryDsl};
 use rocket::{State, serde::json::Json};
 
 use crate::{
+    api::chat::campground::query::BonfireReferenceQuery,
     database::establish_connection,
     expect_permission,
     helpers::{
@@ -19,11 +20,11 @@ use crate::{
     xrpc::{campsite::BonfireInfo, error::Result},
 };
 
-#[post("/xrpc/chat.campground.bonfire.deleteBonfire?<bonfire_id>")]
-pub async fn delete_bonfire(
-    auth: BonfireInfo<'_>,
+#[post("/xrpc/chat.campground.bonfire.deleteBonfire?<query..>")]
+pub async fn delete_bonfire<'a>(
+    auth: BonfireInfo<'a>,
     event_subject: &State<ReactiveSubject>,
-    bonfire_id: &str,
+    query: BonfireReferenceQuery<'a>,
 ) -> Result<Json<BonfireViewBasic>> {
     let mut conn = establish_connection().unwrap();
 
@@ -38,8 +39,8 @@ pub async fn delete_bonfire(
             .is_owner(&auth.campsite)
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
-                &auth.campsite.id,
-                bonfire_id,
+                query.campsite,
+                query.bonfire,
                 None
             )
             .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_BONFIRES))?
@@ -49,7 +50,7 @@ pub async fn delete_bonfire(
         .filter(
             cds::bonfire::campsite
                 .eq(&auth.bonfire.campsite)
-                .and(cds::bonfire::id.eq(bonfire_id)),
+                .and(cds::bonfire::id.eq(query.bonfire)),
         )
         .execute(&mut conn)
         .map_err(handle_select_first_error)?;

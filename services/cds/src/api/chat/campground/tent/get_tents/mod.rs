@@ -12,6 +12,7 @@ use rocket::serde::json::Json;
 use uuid::Uuid;
 
 use crate::{
+    api::chat::campground::query::BonfireReferenceQuery,
     database::{DbConnection, establish_connection},
     get_allowed_or_inherited,
     helpers::{
@@ -28,13 +29,13 @@ use crate::{
     },
 };
 
-#[get("/xrpc/chat.campground.tent.getTents?<bonfire_id>")]
-pub async fn get_tents(
+#[get("/xrpc/chat.campground.tent.getTents?<query..>")]
+pub async fn get_tents<'a>(
     auth: BonfireInfo<'_>,
-    bonfire_id: &str,
+    query: BonfireReferenceQuery<'a>,
 ) -> Result<Json<Vec<TentViewInList>>> {
     if auth.campsite.owner == auth.actor.did {
-        return unchecked::get_tents(&auth.bonfire.campsite, bonfire_id).await;
+        return unchecked::get_tents(&auth.bonfire.campsite, query.bonfire).await;
     }
 
     let mut conn = establish_connection().unwrap();
@@ -50,7 +51,7 @@ pub async fn get_tents(
 
     let permissions = permission::table
         .filter(
-            permission::bonfire.eq(bonfire_id).and(
+            permission::bonfire.eq(query.bonfire).and(
                 permission::role
                     .eq_any(member_roles)
                     .or(permission::actor.eq(&auth.actor.did)),
@@ -100,7 +101,7 @@ pub async fn get_tents(
             // Scoping
             tent::campsite
                 .eq(&auth.bonfire.campsite)
-                .and(tent::bonfire.eq(bonfire_id))
+                .and(tent::bonfire.eq(query.bonfire))
                 .and(get_allowed_or_inherited!(
                     id: tent::key,
                     allowed: &allowed_tents,

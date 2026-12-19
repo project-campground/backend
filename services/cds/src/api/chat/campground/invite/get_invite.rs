@@ -8,22 +8,16 @@ use rocket::serde::json::Json;
 use uuid::Uuid;
 
 use crate::{
-    database::establish_connection,
-    helpers::api::handle_select_first_error,
-    views::invites::campsite_invite_view_global,
-    xrpc::error::{Result, XRPCError},
+    database::establish_connection, helpers::api::handle_select_first_error,
+    views::invites::campsite_invite_view_global, xrpc::error::Result,
 };
 
-#[get("/xrpc/chat.campground.invite.getInvite?<invite_id>")]
-pub async fn get_invite(invite_id: &str) -> Result<Json<CampsiteInviteViewGlobal>> {
+#[get("/xrpc/chat.campground.invite.getInvite?<invite>")]
+pub async fn get_invite(invite: Uuid) -> Result<Json<CampsiteInviteViewGlobal>> {
     let mut conn = establish_connection().unwrap();
 
-    let uuid = Uuid::try_parse(invite_id).map_err(|_| {
-        XRPCError::BadRequest("Invalid 'invite_id' format. Expected UUID".to_string())
-    })?;
-
     let (invite, actor, profile) = campsite_invite::table
-        .filter(campsite_invite::id.eq(uuid))
+        .filter(campsite_invite::id.eq(invite))
         .inner_join(
             crate::schema::cds::actor::table
                 .on(crate::schema::cds::actor::did.eq(campsite_invite::created_by)),

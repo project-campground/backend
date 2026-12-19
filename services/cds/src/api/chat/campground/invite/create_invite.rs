@@ -35,7 +35,7 @@ pub struct CreateInviteBody {
 }
 
 #[post(
-    "/xrpc/chat.campground.invite.createInvite?<campsite_id>",
+    "/xrpc/chat.campground.invite.createInvite?<campsite>",
     data = "<body>"
 )]
 pub async fn create_invite(
@@ -43,7 +43,7 @@ pub async fn create_invite(
     event_subject: &State<ReactiveSubject>,
     client: &State<Client>,
     did_document_storage: &State<LruDidDocumentStorage>,
-    campsite_id: &str,
+    campsite: &str,
     body: Json<CreateInviteBody>,
 ) -> Result<Json<CampsiteInviteViewCampsite>> {
     let inner_body = &body.into_inner();
@@ -75,7 +75,7 @@ pub async fn create_invite(
     let invite = &diesel::insert_into(campsite_invite::table)
         .values(CampsiteInvite {
             id: Uuid::new_v4(),
-            campsite: campsite_id.to_string(),
+            campsite: campsite.to_string(),
             allowed_uses: inner_body.allowed_amount,
             expires_at: inner_body.expires_at,
             created_by: actor.did.clone(),

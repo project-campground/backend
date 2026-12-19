@@ -3,11 +3,12 @@
 use campground_lexicon::chat::campground::tent::TentViewBasic;
 use cds_schema::{models::cds::Tent, schema::cds};
 use chrono::Utc;
-use diesel::{ExpressionMethods, RunQueryDsl};
+use diesel::{BoolExpressionMethods, ExpressionMethods, RunQueryDsl};
 use rocket::{State, serde::json::Json};
 use serde::Deserialize;
 
 use crate::{
+    api::chat::campground::query::TentReferenceQuery,
     database::{establish_connection, profiles::get_profile_from_actor},
     expect_permission,
     helpers::{
@@ -33,14 +34,15 @@ pub struct UpdateTentBody<'a> {
     description: Option<&'a str>,
 }
 
-#[post("/xrpc/chat.campground.tent.updateTent?<tent_id>", data = "<body>")]
+#[post("/xrpc/chat.campground.tent.updateTent?<query..>", data = "<body>")]
 pub async fn update_tent<'a>(
     auth: TentInfo<'_>,
     event_subject: &State<ReactiveSubject>,
-    tent_id: &str,
+    query: TentReferenceQuery<'a>,
     body: Json<UpdateTentBody<'a>>,
 ) -> Result<Json<TentViewBasic>> {
     let UpdateTentBody { name, description } = &body.into_inner();
+
     if name.is_none() && description.is_none() {
         return Err(XRPCError::BadRequest(
             "Expected at least one property in the body".to_string(),
@@ -75,7 +77,11 @@ pub async fn update_tent<'a>(
     let current_date = Utc::now().naive_utc();
 
     let updated_tents = diesel::update(crate::schema::cds::tent::table)
-        .filter(cds::tent::key.eq(auth.tent.key.clone()))
+        .filter(
+            cds::tent::key
+                .eq(query.tent)
+                .and(cds::tent::campsite.eq(query.campsite)),
+        )
         .set((
             // All the new settings
             cds::tent::name.eq(name.clone().unwrap_or(&auth.tent.name)),

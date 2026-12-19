@@ -13,10 +13,10 @@ use crate::{
     xrpc::{campsite::CampsiteInfoBasic, error::Result},
 };
 
-#[get("/xrpc/chat.campground.member.getMember?<campsite_id>&<actor>")]
+#[get("/xrpc/chat.campground.member.getMember?<campsite>&<actor>")]
 pub async fn get_member(
     _auth: CampsiteInfoBasic<'_>,
-    campsite_id: &str,
+    campsite: &str,
     actor: &str,
 ) -> Result<Json<MemberViewDetailed>> {
     let mut conn = establish_connection().unwrap();
@@ -24,7 +24,7 @@ pub async fn get_member(
     let member = crate::schema::cds::campsite_member::table
         .filter(
             crate::schema::cds::campsite_member::campsite
-                .eq(campsite_id)
+                .eq(campsite)
                 .and(crate::schema::cds::campsite_member::actor.eq(actor)),
         )
         .inner_join(

@@ -1,6 +1,6 @@
 use cds_schema::{
     models::cds::{Actor, Bonfire, Campsite, CampsiteMember, Tent},
-    schema::cds::{campsite, campsite_member},
+    schema::cds::{self, campsite, campsite_member},
 };
 use diesel::{
     BoolExpressionMethods, ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl,
@@ -209,8 +209,17 @@ where
                 .outcome(|_| Outcome::Error((Status::Unauthorized, CampsiteError::NotOnInstance)))
         );
 
+        let campsite_id = try_outcome!(
+            req.query_value::<&str>("campsite")
+                .map(|x| x.ok())
+                .flatten()
+                .unwrap_outcome(Outcome::Error((
+                    Status::BadRequest,
+                    CampsiteError::InvalidId
+                )))
+        );
         let tent_id = try_outcome!(
-            req.query_value::<&str>("tent_id")
+            req.query_value::<&str>("tent")
                 .map(|x| x.ok())
                 .flatten()
                 .unwrap_outcome(Outcome::Error((
@@ -222,8 +231,12 @@ where
         let mut conn = establish_connection().unwrap();
 
         let tent = try_outcome!(
-            crate::schema::cds::tent::table
-                .filter(crate::schema::cds::tent::key.eq(tent_id))
+            cds::tent::table
+                .filter(
+                    cds::tent::key
+                        .eq(tent_id)
+                        .and(cds::tent::campsite.eq(campsite_id))
+                )
                 .first::<Tent>(&mut conn)
                 .outcome(|err| match err {
                     NotFound => Outcome::Error((Status::NotFound, CampsiteError::NoSuchCampsite)),
@@ -275,8 +288,17 @@ where
                 .outcome(|_| Outcome::Error((Status::Unauthorized, CampsiteError::NotOnInstance)))
         );
 
+        let campsite_id = try_outcome!(
+            req.query_value::<&str>("campsite")
+                .map(|x| x.ok())
+                .flatten()
+                .unwrap_outcome(Outcome::Error((
+                    Status::BadRequest,
+                    CampsiteError::InvalidId
+                )))
+        );
         let bonfire_id = try_outcome!(
-            req.query_value::<&str>("bonfire_id")
+            req.query_value::<&str>("bonfire")
                 .map(|x| x.ok())
                 .flatten()
                 .unwrap_outcome(Outcome::Error((
@@ -287,8 +309,12 @@ where
         let mut conn = establish_connection().unwrap();
 
         let bonfire = try_outcome!(
-            crate::schema::cds::bonfire::table
-                .filter(crate::schema::cds::bonfire::id.eq(bonfire_id))
+            cds::bonfire::table
+                .filter(
+                    cds::bonfire::id
+                        .eq(bonfire_id)
+                        .and(cds::bonfire::campsite.eq(campsite_id))
+                )
                 .first::<Bonfire>(&mut conn)
                 .outcome(|err| match err {
                     NotFound => Outcome::Error((Status::NotFound, CampsiteError::NoSuchCampsite)),

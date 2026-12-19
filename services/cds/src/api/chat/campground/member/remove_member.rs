@@ -29,24 +29,17 @@ use crate::{
     },
 };
 
-#[post("/xrpc/chat.campground.member.removeMember?<campsite_id>&<actor>")]
+#[post("/xrpc/chat.campground.member.removeMember?<campsite>&<actor>")]
 pub async fn remove_member(
     auth: CampsiteInfo<'_>,
     event_subject: &State<ReactiveSubject>,
     client: &State<Client>,
     did_document_storage: &State<LruDidDocumentStorage>,
-    campsite_id: &str,
+    campsite: &str,
     actor: &str,
 ) -> Result<()> {
     if actor == "" || actor == auth.actor.did {
-        return remove_self(
-            auth,
-            event_subject,
-            client,
-            did_document_storage,
-            campsite_id,
-        )
-        .await;
+        return remove_self(auth, event_subject, client, did_document_storage, campsite).await;
     }
 
     expect_permission!(
@@ -61,14 +54,14 @@ pub async fn remove_member(
 
     // Make sure the role exists
     let all_roles = role::table
-        .filter(role::campsite.eq(campsite_id))
+        .filter(role::campsite.eq(campsite))
         .load::<Role>(&mut conn)
         .map_err(handle_select_first_error)?;
 
     let target = campsite_member::table
         .filter(
             campsite_member::campsite
-                .eq(campsite_id)
+                .eq(campsite)
                 .and(campsite_member::actor.eq(&auth.actor.did)),
         )
         .inner_join(
@@ -90,7 +83,7 @@ pub async fn remove_member(
         remove_campsite_member(
             conn,
             event_subject,
-            campsite_id,
+            campsite,
             &target.0,
             target.2.as_ref(),
             &target.1,
@@ -102,13 +95,13 @@ pub async fn remove_member(
     Ok(())
 }
 
-#[post("/xrpc/chat.campground.member.removeMember?<campsite_id>")]
+#[post("/xrpc/chat.campground.member.removeMember?<campsite>")]
 pub async fn remove_self(
     auth: CampsiteInfo<'_>,
     event_subject: &State<ReactiveSubject>,
     client: &State<Client>,
     did_document_storage: &State<LruDidDocumentStorage>,
-    campsite_id: &str,
+    campsite: &str,
 ) -> Result<()> {
     let (actor, profile) = get_profile_from_actor(client, did_document_storage, auth.actor)
         .await
@@ -126,7 +119,7 @@ pub async fn remove_self(
         remove_campsite_member(
             conn,
             event_subject,
-            campsite_id,
+            campsite,
             &auth.member,
             profile.as_ref(),
             &actor,
