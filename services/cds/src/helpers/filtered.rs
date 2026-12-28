@@ -14,7 +14,7 @@ where
 
     for permission in permissions {
         let id = permission.0.clone();
-        let new_state = PermissionState::from(&permission.1, PermissionFlag::VIEW_CONTENT);
+        let new_state = PermissionState::from(&permission.1, PermissionFlag::VIEW_TENT);
 
         match new_state {
             PermissionState::Allowed => map.insert(true, id),

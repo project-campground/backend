@@ -100,19 +100,17 @@ pub struct PermissionCheckWithRolesLazy {
     pub with_owner: PermissionCheckWithOwner,
 }
 
-pub fn scoped_permission<T: PermissionCheckWithRoles>(
+pub fn scoped_permission<'a, T: PermissionCheckWithRoles>(
     perm: T,
-    campsite: &str,
-    bonfire: &str,
-    category: Option<&Uuid>,
-    tent: Option<&Uuid>,
-) -> PermissionCheckScoped<T> {
+    campsite: &'a str,
+    bonfire: &'a str,
+    tent: Option<&'a str>,
+) -> PermissionCheckScoped<'a, T> {
     PermissionCheckScoped {
         with_roles: perm,
         campsite: campsite.to_string(),
         bonfire: bonfire.to_string(),
-        category: category.cloned(),
-        tent: tent.cloned(),
+        tent: tent.clone(),
     }
 }
 impl PermissionCheckTestable for PermissionCheckWithRolesEager {
@@ -143,19 +141,17 @@ impl PermissionCheckWithRoles for PermissionCheckWithRolesLazy {
         &self.with_owner.basic.actor
     }
 }
-pub struct PermissionCheckScoped<T: PermissionCheckWithRoles> {
+pub struct PermissionCheckScoped<'a, T: PermissionCheckWithRoles> {
     pub with_roles: T,
     pub campsite: String,
     pub bonfire: String,
-    pub category: Option<Uuid>,
-    pub tent: Option<Uuid>,
+    pub tent: Option<&'a str>,
 }
-impl<T: PermissionCheckWithRoles> PermissionCheckScoped<T> {
+impl<'a, T: PermissionCheckWithRoles> PermissionCheckScoped<'a, T> {
     fn get_permissions(&self, flags: u32) -> Result<PermissionState, XRPCError> {
         let perms_vec = fetch_leveled_permissions(
             &self.campsite,
             &self.bonfire,
-            self.category,
             self.tent,
             self.with_roles.get_actor(),
             self.with_roles.get_roles(),
@@ -165,25 +161,18 @@ impl<T: PermissionCheckWithRoles> PermissionCheckScoped<T> {
 
         let tent_level_perms = perms
             .clone()
-            .filter(|x| x.1.is_some())
-            .aggregate_permissions();
-        let category_level_perms = perms
-            .clone()
             .filter(|x| x.0.is_some())
             .aggregate_permissions();
-        let bonfire_level_perms = perms
-            .filter(|x| x.0.is_none() && x.1.is_none())
-            .aggregate_permissions();
+        let bonfire_level_perms = perms.filter(|x| x.0.is_none()).aggregate_permissions();
 
-        Ok(PermissionState::from_three_level(
+        Ok(PermissionState::from_tent_level(
             &bonfire_level_perms,
-            &category_level_perms,
             &tent_level_perms,
             flags,
         ))
     }
 }
-impl<T: PermissionCheckWithRoles> PermissionCheckTestable for PermissionCheckScoped<T> {
+impl<'a, T: PermissionCheckWithRoles> PermissionCheckTestable for PermissionCheckScoped<'a, T> {
     fn get_common_permissions(&self, flags: u32) -> Result<u32, XRPCError> {
         let state = self.get_permissions(flags)?;
 

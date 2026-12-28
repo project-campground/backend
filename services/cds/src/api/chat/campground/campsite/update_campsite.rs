@@ -17,10 +17,12 @@ use crate::{
         ws::event_next_campsite_global,
     },
     realtime::data::ReactiveSubject,
-    util::params::{AsParamValue, OptionValidity, ensure_valid_modified_uri},
+    types::campsite::{CampsiteReferenceQuery, HasCampsiteReference},
+    util::params::{AsParamValue, ensure_valid_modified_uri},
+    validate_length,
     views::campsites::campsite_view_basic,
     xrpc::{
-        campsite::CampsiteInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
@@ -37,14 +39,14 @@ pub struct UpdateCampsiteBody<'a> {
 }
 
 #[post(
-    "/xrpc/chat.campground.campsite.updateCampsite?<campsite_id>",
+    "/xrpc/chat.campground.campsite.updateCampsite?<query..>",
     data = "<body>"
 )]
-pub async fn update_campsite(
-    auth: CampsiteInfo<'_>,
+pub async fn update_campsite<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
-    body: Json<UpdateCampsiteBody<'_>>,
+    query: CampsiteReferenceQuery<'a>,
+    body: Json<UpdateCampsiteBody<'a>>,
 ) -> Result<Json<CampsiteViewBasic>> {
     let UpdateCampsiteBody {
         name,
@@ -54,50 +56,39 @@ pub async fn update_campsite(
         avatar_uri,
         banner_uri,
     } = &body.into_inner();
-    let name = &name
-        .ensure_validity(|x| x.len() >= 3 && x.len() <= 48)
-        .map_err(|_| {
-            XRPCError::BadRequest(
-                "Expected 'name' property to have a string of length 3 to 48 characters"
-                    .to_string(),
-            )
-        })?;
-    let description = &description
-        .ensure_validity(|x| x.len() <= 200)
-        .map_err(|_| {
-            XRPCError::BadRequest(
-                "Expected 'description' property to have a string of up to 200 characters"
-                    .to_string(),
-            )
-        })?;
-    let vanity_url = &vanity_url
-        .as_value()
-        .ensure_validity(|x| x.len() <= 32)
-        .map_err(|_| {
-            XRPCError::BadRequest(
-                "Expected 'vanityUrl' property to have a string of up to 32 characters".to_string(),
-            )
-        })?;
-    let tags = &tags
-        .clone()
-        .ensure_validity(|x| x.len() <= 10 && !x.iter().any(|y| y.len() > 20))
-        .map_err(|_|
-            XRPCError::BadRequest("Expected 'tags' property to have up to 10 values and value to be a string of length up to 20 characters".to_string())
-        )?
-        .map(|x|
-            x
-                .iter()
-                .map(|x| Some(x.to_string()))
-                .collect::<Vec<Option<String>>>()
-        );
+
+    validate_length! {
+        name? in 3..48
+    }
+    validate_length! {
+        description? in 3..48
+    }
+    validate_length! {
+        vanity_url? in ..48
+    }
+    let vanity_url = &vanity_url.as_value();
+
+    validate_length! {
+        tags? in ..10
+    }
+    validate_length! {
+        tags?[] in ..20
+    }
+    let tags = &tags.clone().map(|x| {
+        x.iter()
+            .map(|x| Some(x.to_string()))
+            .collect::<Vec<Option<String>>>()
+    });
     let avatar_uri =
         &ensure_valid_modified_uri(avatar_uri).map_err(|x| XRPCError::BadRequest(x.to_string()))?;
     let banner_uri =
         &ensure_valid_modified_uri(banner_uri).map_err(|x| XRPCError::BadRequest(x.to_string()))?;
 
+    let (campsite, member) = query.campsite_membership(&auth)?;
+
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| permission
                 .fetch_roles()
                 .has_permissions(PermissionFlag::MANAGE_CAMPSITE))?
@@ -108,22 +99,21 @@ pub async fn update_campsite(
     let current_date = Utc::now().naive_utc();
 
     let campsite = diesel::update(cds::campsite::table)
-        .filter(cds::campsite::id.eq(campsite_id))
+        .filter(cds::campsite::id.eq(&campsite.id))
         .set((
-            cds::campsite::name.eq(name.unwrap_or(auth.campsite.name.as_str())),
-            cds::campsite::description
-                .eq(description.unwrap_or(auth.campsite.description.as_str())),
-            cds::campsite::tags.eq(tags.clone().unwrap_or(auth.campsite.tags)),
+            cds::campsite::name.eq(name.unwrap_or(campsite.name.as_str())),
+            cds::campsite::description.eq(description.unwrap_or(campsite.description.as_str())),
+            cds::campsite::tags.eq(tags.clone().unwrap_or(campsite.tags)),
             cds::campsite::vanity_url.eq(vanity_url
                 .clone()
-                .with_fallback(auth.campsite.vanity_url.as_deref())),
+                .with_fallback(campsite.vanity_url.as_deref())),
             cds::campsite::avatar.eq(avatar_uri
                 .clone()
-                .with_fallback(auth.campsite.avatar.as_ref().map(|x| x.as_str()))),
+                .with_fallback(campsite.avatar.as_ref().map(|x| x.as_str()))),
             cds::campsite::banner.eq(banner_uri
                 .clone()
-                .with_fallback(auth.campsite.banner.as_ref().map(|x| x.as_str()))),
-            cds::campsite::updated_by.eq(&auth.actor.did),
+                .with_fallback(campsite.banner.as_ref().map(|x| x.as_str()))),
+            cds::campsite::updated_by.eq(&auth.actor_did),
             cds::campsite::updated_at.eq(current_date),
         ))
         .get_result::<Campsite>(&mut conn)
@@ -133,7 +123,7 @@ pub async fn update_campsite(
 
     event_next_campsite_global(
         event_subject,
-        &auth.campsite.id,
+        &campsite.id,
         "CampsiteUpdated",
         &campsite_view,
     );

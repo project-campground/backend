@@ -1,7 +1,7 @@
 use atproto_identity::storage_lru::LruDidDocumentStorage;
-use campground_lexicon::chat::campground::campsite::CreateCampsiteOutput;
+use campground_lexicon::chat::campground::campsite::CampsiteViewDetailed;
 use cds_schema::{
-    models::cds::{Bonfire, Campsite, CampsiteMember, Role, Tent},
+    models::cds::{Bonfire, Campsite, CampsiteMember, Role},
     schema::cds::actor,
 };
 use chrono::Utc;
@@ -16,12 +16,12 @@ use crate::{
     database::{establish_connection, profiles::get_profile},
     helpers::{api::handle_all_db_errors, permissions::PermissionFlag, ws::event_next},
     realtime::data::{ReactiveSubject, ReactiveSubjectData},
-    util::params::{OptionValidity, ensure_valid_set_uri},
+    util::params::ensure_valid_set_uri,
+    validate_length,
     views::{
         campsites::campsite_view_detailed,
         members::member_view_basic,
         roles::{CampsiteRoleFlag, role_view_basic},
-        tents::tent_view_basic,
     },
     xrpc::{
         auth::Authorization,
@@ -47,7 +47,7 @@ pub async fn create_campsite(
     client: &State<Client>,
     did_document_storage: &State<LruDidDocumentStorage>,
     body: Json<CreateCampsiteBody<'_>>,
-) -> Result<Json<CreateCampsiteOutput>> {
+) -> Result<Json<CampsiteViewDetailed>> {
     let CreateCampsiteBody {
         name,
         description,
@@ -56,36 +56,18 @@ pub async fn create_campsite(
         avatar_uri,
         banner_uri,
     } = &body.into_inner();
-    if name.len() < 3 || name.len() > 48 {
-        return Err(XRPCError::BadRequest(
-            "Expected 'name' property to have a string of length 3 to 48 characters".to_string(),
-        ));
-    } else if description.clone().map_or(false, |x| x.len() > 200) {
-        return Err(XRPCError::BadRequest(
-            "Expected 'description' property to have a string of up to 200 characters".to_string(),
-        ));
-    }
 
-    let vanity_url = &vanity_url
-        .clone()
-        .ensure_validity(|x| x.len() <= 32)
-        .map_err(|_| {
-            XRPCError::BadRequest(
-                "Expected 'vanityUrl' property to have a string of up to 32 characters".to_string(),
-            )
-        })?;
-    let tags = &tags
-        .clone()
-        .ensure_validity(|x| x.len() <= 10 && !x.iter().any(|y| y.len() > 20))
-        .map_err(|_|
-            XRPCError::BadRequest("Expected 'tags' property to have up to 10 values and value to be a string of length up to 20 characters".to_string())
-        )?
-        .map(|x|
-            x
-                .iter()
-                .map(|x| Some(x.to_string()))
-                .collect::<Vec<Option<String>>>()
-        );
+    validate_length!(name in 3..48);
+    validate_length!(description? in 3..48);
+    validate_length!(vanity_url? in ..32);
+    validate_length!(tags? in ..10);
+    validate_length!(tags?[] in ..20);
+
+    let tags = &tags.clone().map(|x| {
+        x.iter()
+            .map(|x| Some(x.to_string()))
+            .collect::<Vec<Option<String>>>()
+    });
     let avatar_uri = &ensure_valid_set_uri(avatar_uri)
         .map_err(|x| XRPCError::BadRequest(x.to_string()))?
         .map(|x| x.to_string());
@@ -121,7 +103,7 @@ pub async fn create_campsite(
         ));
     }
 
-    let (campsite_view, general_tent) = conn
+    let campsite_view = conn
         .transaction(|conn| {
             let mut ticker = Ticker::new();
             let current_date = Utc::now().naive_utc();
@@ -153,7 +135,7 @@ pub async fn create_campsite(
                     pingable: false,
                     colors: vec![],
                     motion: 0,
-                    permissions: (PermissionFlag::VIEW_CONTENT | PermissionFlag::CREATE_CONTENT)
+                    permissions: (PermissionFlag::VIEW_TENT | PermissionFlag::CREATE_RECORDS)
                         as i32,
                     priority: 0,
                     created_by: actor.did.clone(),
@@ -185,7 +167,7 @@ pub async fn create_campsite(
                 .set(actor::campsites.eq(new_campsite_list))
                 .execute(conn)?;
 
-            let home_bonfire = &diesel::insert_into(crate::schema::cds::bonfire::table)
+            diesel::insert_into(crate::schema::cds::bonfire::table)
                 .values(Bonfire {
                     id: ticker.next(Some(campsite_id.clone())).to_string(),
                     campsite: campsite_id.to_string(),
@@ -201,23 +183,6 @@ pub async fn create_campsite(
                     updated_at: current_date,
                 })
                 .get_result::<Bonfire>(conn)?;
-            let general_tent = diesel::insert_into(crate::schema::cds::tent::table)
-                .values(Tent {
-                    id: Uuid::new_v4(),
-                    campsite: campsite.id.clone(),
-                    bonfire: home_bonfire.id.clone(),
-                    category: None,
-                    name: "General".to_string(),
-                    r#type: 0,
-                    view_type: 0,
-                    description: home_bonfire.description.clone(),
-                    priority: 0,
-                    created_by: actor.did.clone(),
-                    created_at: current_date,
-                    updated_by: actor.did.clone(),
-                    updated_at: current_date,
-                })
-                .get_result::<Tent>(conn)?;
 
             let campsite_view = campsite_view_detailed(
                 campsite,
@@ -225,7 +190,7 @@ pub async fn create_campsite(
                 member_view_basic(owner_member, profile.as_ref(), actor),
             );
 
-            QueryResult::Ok((campsite_view, general_tent))
+            QueryResult::Ok(campsite_view)
         })
         .map_err(handle_all_db_errors)?;
 
@@ -236,8 +201,5 @@ pub async fn create_campsite(
             binary,
         }
     });
-    return Ok(Json(CreateCampsiteOutput {
-        campsite: campsite_view,
-        default_tent: tent_view_basic(&general_tent),
-    }));
+    return Ok(Json(campsite_view));
 }

@@ -1,43 +1,27 @@
 use campground_lexicon::chat::campground::member::MemberViewDetailed;
-use cds_schema::{
-    models::cds::{Actor, CampsiteMember, Profile},
-    schema::cds::{campsite_member, profile},
-};
-use diesel::{BoolExpressionMethods, ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
 use rocket::serde::json::Json;
 
 use crate::{
-    database::establish_connection,
-    helpers::api::handle_select_first_error,
+    types::{
+        campsite::HasCampsiteReference,
+        member::{HasMemberReference, MemberReferenceQuery},
+    },
     views::members::member_view_detailed,
-    xrpc::{campsite::CampsiteInfoBasic, error::Result},
+    xrpc::{auth::Authorization, error::Result},
 };
 
-#[get("/xrpc/chat.campground.member.getMember?<campsite_id>&<actor>")]
-pub async fn get_member(
-    _auth: CampsiteInfoBasic<'_>,
-    campsite_id: &str,
-    actor: &str,
+#[get("/xrpc/chat.campground.member.getMember?<query..>")]
+pub async fn get_member<'a>(
+    auth: Authorization<'a>,
+    query: MemberReferenceQuery<'a>,
 ) -> Result<Json<MemberViewDetailed>> {
-    let mut conn = establish_connection().unwrap();
+    query.campsite_membership(&auth)?;
 
-    let member = crate::schema::cds::campsite_member::table
-        .filter(
-            crate::schema::cds::campsite_member::campsite
-                .eq(campsite_id)
-                .and(crate::schema::cds::campsite_member::actor.eq(actor)),
-        )
-        .inner_join(
-            crate::schema::cds::actor::table
-                .on(crate::schema::cds::actor::did.eq(campsite_member::actor)),
-        )
-        .left_join(profile::table.on(profile::actor.eq(campsite_member::actor)))
-        .first::<(CampsiteMember, Actor, Option<Profile>)>(&mut conn)
-        .map_err(handle_select_first_error)?;
+    let (target_member, target_profile, target_actor) = query.member()?;
 
     return Ok(Json(member_view_detailed(
-        &member.0,
-        member.2.as_ref(),
-        &member.1,
+        &target_member,
+        target_profile.as_ref(),
+        &target_actor,
     )));
 }

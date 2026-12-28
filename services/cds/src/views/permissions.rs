@@ -1,7 +1,7 @@
 use campground_lexicon::chat::campground::permission::{
     PermissionViewDetailed, PermissionViewEmbedded,
 };
-use cds_schema::models::cds::{Actor, CampsiteMember, Role, Permission, Profile};
+use cds_schema::models::cds::{Actor, CampsiteMember, Permission, Profile, Role};
 
 use crate::views::{
     members::member_view_author, profiles::profile_view_basic, roles::role_view_basic,
@@ -24,8 +24,7 @@ pub fn permission_view_detailed(
 ) -> PermissionViewDetailed {
     return PermissionViewDetailed {
         bonfire_id: permission.bonfire.clone(),
-        category_id: permission.category.clone(),
-        tent_id: permission.tent.clone(),
+        tent: permission.tent.clone(),
 
         member: member
             .map(|member| member_view_author(member.2, profile_view_basic(member.0, member.1))),

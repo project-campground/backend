@@ -6,7 +6,6 @@ use cds_schema::{
 };
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl, RunQueryDsl};
 use multimap::MultiMap;
-use uuid::Uuid;
 
 use crate::{
     database::{campsites::get_roles_from_db, establish_connection},
@@ -33,8 +32,7 @@ pub async fn update_ws_permissions<'a>(
     current: &CampsiteMemberPermissions,
     no_role_permissions: bool,
     updated_bonfires: Vec<String>,
-    updated_categories: Vec<Uuid>,
-    updated_tents: Vec<Uuid>,
+    updated_tents: Vec<String>,
 ) -> Result<CampsiteMemberPermissions, XRPCError> {
     let mut conn = establish_connection().unwrap();
 
@@ -44,38 +42,24 @@ pub async fn update_ws_permissions<'a>(
         .filter(
             permission::bonfire
                 .eq_any(updated_bonfires)
-                .and(
-                    permission::tent
-                        .is_null()
-                        .and(permission::category.is_null()),
-                )
-                .or(permission::tent.eq_any(updated_tents))
-                .or(permission::category.eq_any(updated_categories)),
+                .and(permission::tent.is_null())
+                .or(permission::tent.eq_any(updated_tents)),
         )
         .load::<Permission>(&mut conn)
         .map_err(handle_all_db_errors)?;
 
     // Aggregate/index all the permissions for each bonfire, tent category and tent
-    let bonfires: HashMap<String, u64> = aggregate_ws_item_permissions(
-        permissions
-            .iter()
-            .filter(|x| x.tent.is_none() && x.category.is_none()),
-        |perm| perm.bonfire.clone(),
-    );
-    let categories: HashMap<Uuid, u64> = aggregate_ws_item_permissions(
-        permissions.iter().filter(|x| x.category.is_some()),
-        |perm| perm.category.unwrap(),
-    );
-    let tents: HashMap<Uuid, u64> =
+    let bonfires: HashMap<String, u64> =
+        aggregate_ws_item_permissions(permissions.iter().filter(|x| x.tent.is_none()), |perm| {
+            perm.bonfire.clone()
+        });
+    let tents: HashMap<String, u64> =
         aggregate_ws_item_permissions(permissions.iter().filter(|x| x.tent.is_some()), |perm| {
-            perm.tent.unwrap()
+            perm.tent.clone().unwrap()
         });
 
     let merged_bonfires = &mut current.bonfires.clone();
     merged_bonfires.extend(bonfires);
-
-    let merged_categories = &mut current.categories.clone();
-    merged_categories.extend(categories);
 
     let merged_tents = &mut current.tents.clone();
     merged_tents.extend(tents);
@@ -90,7 +74,6 @@ pub async fn update_ws_permissions<'a>(
                 .aggregate_permissions()
         },
         bonfires: merged_bonfires.clone(),
-        categories: merged_categories.clone(),
         tents: merged_tents.clone(),
     })
 }
@@ -110,25 +93,18 @@ pub async fn aggregate_ws_permissions<'a>(
         .filter(|x| member.roles.contains(&Some(x.id)))
         .aggregate_permissions();
 
-    let bonfires: HashMap<String, u64> = aggregate_ws_item_permissions(
-        permissions
-            .iter()
-            .filter(|x| x.tent.is_none() && x.category.is_none()),
-        |perm| perm.bonfire.clone(),
-    );
-    let categories: HashMap<Uuid, u64> = aggregate_ws_item_permissions(
-        permissions.iter().filter(|x| x.category.is_some()),
-        |perm| perm.category.unwrap(),
-    );
-    let tents: HashMap<Uuid, u64> =
+    let bonfires: HashMap<String, u64> =
+        aggregate_ws_item_permissions(permissions.iter().filter(|x| x.tent.is_none()), |perm| {
+            perm.bonfire.clone()
+        });
+    let tents: HashMap<String, u64> =
         aggregate_ws_item_permissions(permissions.iter().filter(|x| x.tent.is_some()), |perm| {
-            perm.tent.unwrap()
+            perm.tent.clone().unwrap()
         });
 
     Ok(CampsiteMemberPermissions {
         roles: member_role_perms,
         bonfires,
-        categories,
         tents,
     })
 }

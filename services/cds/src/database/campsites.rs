@@ -1,6 +1,6 @@
 use cds_schema::{
-    models::cds::{Campsite, CampsiteMember, Profile, Role},
-    schema::cds::{campsite, campsite_member, profile, role},
+    models::cds::{Campsite, CampsiteMember, Role},
+    schema::cds::{campsite, campsite_member, role},
 };
 use diesel::{BoolExpressionMethods, ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
 use uuid::Uuid;
@@ -27,36 +27,6 @@ pub fn get_campsite_and_member_from_db(
         .map_err(handle_select_first_error)?;
 
     Ok(camp_member)
-}
-pub fn get_full_campsite_member(
-    campsite_id: &str,
-    actor: &str,
-) -> Result<(CampsiteMember, Option<Profile>), XRPCError> {
-    let mut conn = establish_connection().unwrap();
-    let member = campsite_member::table
-        .filter(
-            campsite_member::campsite
-                .eq(campsite_id)
-                .and(campsite_member::actor.eq(actor)),
-        )
-        .left_outer_join(profile::table.on(profile::actor.eq(campsite_member::actor)))
-        .first::<(CampsiteMember, Option<Profile>)>(&mut conn)
-        .map_err(handle_select_first_error)?;
-
-    Ok(member)
-}
-pub fn get_campsite_member(campsite_id: &str, actor: &str) -> Result<CampsiteMember, XRPCError> {
-    let mut conn = establish_connection().unwrap();
-    let member = campsite_member::table
-        .filter(
-            campsite_member::campsite
-                .eq(campsite_id)
-                .and(campsite_member::actor.eq(actor)),
-        )
-        .first::<CampsiteMember>(&mut conn)
-        .map_err(handle_select_first_error)?;
-
-    Ok(member)
 }
 
 pub fn get_roles_from_db(campsite_id: &str) -> Result<Vec<Role>, XRPCError> {

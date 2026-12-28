@@ -1,42 +1,33 @@
 use campground_lexicon::chat::campground::{campsite::CampsiteViewDetailed, role::RoleViewBasic};
-use cds_schema::models::cds::{Campsite, Role};
-use diesel::{ExpressionMethods, QueryDsl, RunQueryDsl};
 use rocket::serde::json::Json;
 
 use crate::{
-    database::{campsites::get_full_campsite_member, establish_connection},
-    helpers::api::handle_select_first_error,
+    types::campsite::{CampsiteReferenceQuery, HasCampsiteReference},
     views::{
         campsites::campsite_view_detailed, members::member_view_basic, roles::role_view_basic,
     },
-    xrpc::{campsite::CampsiteInfoBasic, error::Result},
+    xrpc::{auth::Authorization, error::Result},
 };
 
-#[get("/xrpc/chat.campground.campsite.getCampsite?<campsite_id>")]
-pub async fn get_campsite(
-    auth: CampsiteInfoBasic<'_>,
-    campsite_id: &str,
+#[get("/xrpc/chat.campground.campsite.getCampsite?<query..>")]
+pub async fn get_campsite<'a>(
+    auth: Authorization<'a>,
+    query: CampsiteReferenceQuery<'a>,
 ) -> Result<Json<CampsiteViewDetailed>> {
-    let mut conn = establish_connection().unwrap();
+    let (campsite, member) = query.campsite_membership(&auth)?;
 
     // Outdated-ish data doesn't matter that much here
-    let campsite = crate::schema::cds::campsite::table
-        .filter(crate::schema::cds::campsite::id.eq(campsite_id))
-        .first::<Campsite>(&mut conn)
-        .map_err(handle_select_first_error)?;
-    let roles = crate::schema::cds::role::table
-        .filter(crate::schema::cds::role::campsite.eq(campsite_id))
-        .load::<Role>(&mut conn)
-        .map_err(handle_select_first_error)?
+    let roles = query
+        .roles()?
         .iter()
         .map(role_view_basic)
         .collect::<Vec<RoleViewBasic>>();
 
-    let (member, member_profile) = get_full_campsite_member(campsite_id, &auth.actor.did)?;
+    let (actor, profile) = auth.profile()?;
     let campsite_view = campsite_view_detailed(
         &campsite,
         roles,
-        member_view_basic(&member, member_profile.as_ref(), &auth.actor),
+        member_view_basic(&member, profile.as_ref(), &actor),
     );
 
     return Ok(Json(campsite_view));

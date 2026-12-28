@@ -4,16 +4,19 @@ use chrono::Utc;
 use diesel::{ExpressionMethods, RunQueryDsl};
 use rocket::{State, serde::json::Json};
 use serde::Deserialize;
-use uuid::Uuid;
 
 use crate::{
     api::chat::campground::role::create_role::ensure_user_has_manage_role_permission,
-    database::{campsites::get_roles_from_db, establish_connection},
+    database::establish_connection,
     helpers::{api::handle_select_first_error, ws::event_next_campsite},
     realtime::data::ReactiveSubject,
+    types::{
+        campsite::HasCampsiteReference,
+        role::{HasRoleReference, RoleReferenceQuery},
+    },
     views::roles::{ensure_no_higher_role, from_role_motion, role_view_basic},
     xrpc::{
-        campsite::CampsiteInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
@@ -29,16 +32,11 @@ pub struct UpdateRoleBody {
     permissions: u32,
 }
 
-#[allow(unused_variables)]
-#[post(
-    "/xrpc/chat.campground.role.updateRole?<campsite_id>&<role_id>",
-    data = "<body>"
-)]
-pub async fn update_role(
-    auth: CampsiteInfo<'_>,
+#[post("/xrpc/chat.campground.role.updateRole?<query..>", data = "<body>")]
+pub async fn update_role<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
-    role_id: &str,
+    query: RoleReferenceQuery<'a>,
     body: Json<UpdateRoleBody>,
 ) -> Result<Json<RoleViewBasic>> {
     let UpdateRoleBody {
@@ -59,34 +57,26 @@ pub async fn update_role(
         ));
     }
 
-    let mut conn = establish_connection().unwrap();
+    let (campsite, member) = query.campsite_membership(&auth)?;
+    let (role, roles) = query.all_roles_and_selected()?;
 
-    // Can be given invalid UUID; Be descriptive
-    let role_id_uuid = Uuid::try_parse(role_id)
-        .map_err(|_| XRPCError::BadRequest("Expected 'id' query to be a valid UUID".to_string()))?;
-
-    let roles = &get_roles_from_db(&auth.campsite.id)?;
-    let role = roles
-        .iter()
-        .find(|x| x.id == role_id_uuid)
-        .ok_or(XRPCError::NotFound)?;
-
-    ensure_user_has_manage_role_permission(&auth.campsite, &auth.member, &roles, permissions)?;
+    ensure_user_has_manage_role_permission(&campsite, &member, &roles, permissions)?;
 
     ensure_no_higher_role(
-        auth.member.actor == auth.campsite.owner,
+        member.actor == campsite.owner,
         &mut roles.clone(),
         role.priority,
-        auth.member.roles,
+        &member.roles,
     )?;
 
     let current_date = Utc::now().naive_utc();
 
+    let mut conn = establish_connection().unwrap();
     let updated_role = &diesel::update(role::table)
         .filter(role::id.eq(role.id))
         .set((
             // Mandatory
-            role::updated_by.eq(&auth.actor.did),
+            role::updated_by.eq(&auth.actor_did),
             role::updated_at.eq(current_date),
             // Stuff changed
             role::name.eq(name.clone().unwrap_or(role.name.clone())),
@@ -108,7 +98,7 @@ pub async fn update_role(
 
     let view = role_view_basic(updated_role);
 
-    event_next_campsite(event_subject, &auth.campsite.id, 0, "RoleUpdated", &view);
+    event_next_campsite(event_subject, &campsite.id, 0, "RoleUpdated", &view);
 
     return Ok(Json(view));
 }

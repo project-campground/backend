@@ -1,7 +1,7 @@
 #![allow(unused_variables)]
 use campground_lexicon::chat::campground::tent::TentViewBasic;
-use cds_schema::schema::cds::{permission, tent, tent_message};
-use diesel::{Connection, ExpressionMethods, RunQueryDsl};
+use cds_schema::schema::cds::tent;
+use diesel::{BoolExpressionMethods, Connection, ExpressionMethods, RunQueryDsl};
 use rocket::{State, serde::json::Json};
 
 use crate::{
@@ -16,45 +16,49 @@ use crate::{
         ws::event_next_tent,
     },
     realtime::data::ReactiveSubject,
+    types::{
+        campsite::HasCampsiteReference,
+        tent::{HasTentReference, TentReferenceQuery},
+    },
     views::tents::tent_view_basic,
-    xrpc::{campsite::TentInfo, error::Result},
+    xrpc::{auth::Authorization, error::Result},
 };
 
-#[post("/xrpc/chat.campground.tent.deleteTent?<tent_id>")]
-pub async fn delete_tent(
-    auth: TentInfo<'_>,
+#[post("/xrpc/chat.campground.tent.deleteTent?<query..>")]
+pub async fn delete_tent<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    tent_id: &str,
+    query: TentReferenceQuery<'a>,
 ) -> Result<Json<TentViewBasic>> {
+    let (campsite, member) = query.campsite_membership(&auth)?;
+    let tent = query.tent()?;
+
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
-                &auth.campsite.id,
-                &auth.tent.bonfire,
-                auth.tent.category.as_ref(),
-                Some(&auth.tent.id)
+                &campsite.id,
+                &tent.bonfire,
+                Some(&tent.key)
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
+            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );
     let mut conn = establish_connection().unwrap();
 
     conn.transaction(|conn| {
         diesel::delete(tent::table)
-            .filter(tent::id.eq(auth.tent.id))
-            .execute(conn)?;
-        diesel::delete(permission::table)
-            .filter(permission::tent.eq(auth.tent.id))
-            .execute(conn)?;
-        diesel::delete(tent_message::table)
-            .filter(tent_message::id.eq(auth.tent.id))
+            .filter(
+                tent::key
+                    .eq(query.tent_key)
+                    .and(tent::campsite.eq(query.campsite_id)),
+            )
             .execute(conn)
     })
     .map_err(handle_all_db_errors)?;
 
-    let view = tent_view_basic(&auth.tent);
-    event_next_tent(event_subject, &auth.tent, true, "TentDeleted", &view);
+    let view = tent_view_basic(&tent);
+    event_next_tent(event_subject, &tent, true, "TentDeleted", &view);
 
     return Ok(Json(view));
 }

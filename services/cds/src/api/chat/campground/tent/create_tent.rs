@@ -1,16 +1,13 @@
-use campground_lexicon::chat::campground::{
-    content::{ContentComponent, SystemMessage},
-    tent::TentViewBasic,
-};
-use cds_schema::models::cds::{Bonfire, Tent, TentMessage};
+use campground_lexicon::chat::campground::tent::TentViewBasic;
+use cds_schema::models::cds::Tent;
 use chrono::Utc;
-use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl, RunQueryDsl};
+use diesel::RunQueryDsl;
 use rocket::{State, serde::json::Json};
 use serde::Deserialize;
-use uuid::Uuid;
 
 use crate::{
-    database::{establish_connection, messages::system_message, profiles::get_profile_from_actor},
+    api::chat::campground::tent::util::ensure_can_hoist,
+    database::establish_connection,
     expect_permission,
     helpers::{
         api::handle_select_first_error,
@@ -18,12 +15,19 @@ use crate::{
             PermissionFlag,
             check::{PermissionCheck, PermissionCheckTestable, scoped_permission},
         },
-        ws::{event_next_campsite, event_next_tent},
+        tent::{DatabaseType, TentType},
+        ws::event_next_tent,
     },
     realtime::data::ReactiveSubject,
-    views::{messages::message_view_basic, tents::tent_view_basic},
+    types::{
+        bonfire::{BonfireReferenceQuery, HasBonfireReference},
+        campsite::HasCampsiteReference,
+        nsid::Nsid,
+    },
+    validate_length,
+    views::tents::tent_view_basic,
     xrpc::{
-        campsite::BonfireInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
@@ -31,152 +35,100 @@ use crate::{
 #[derive(Deserialize)]
 #[serde(crate = "rocket::serde", rename_all = "camelCase")]
 pub struct CreateTentBody {
+    key: String,
     name: String,
     description: String,
-    category_id: Option<String>,
-    r#type: i16,
-    view_type: i16,
+    parent: Option<String>,
+    r#type: Nsid,
     position: i32,
+    #[serde(default)]
+    hoist: bool,
 }
 
-#[post(
-    "/xrpc/chat.campground.tent.createTent?<campsite_id>&<bonfire_id>",
-    data = "<body>"
-)]
-pub async fn create_tent(
-    auth: BonfireInfo<'_>,
+#[post("/xrpc/chat.campground.tent.createTent?<query..>", data = "<body>")]
+pub async fn create_tent<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
-    bonfire_id: &str,
+    query: BonfireReferenceQuery<'a>,
     body: Json<CreateTentBody>,
 ) -> Result<Json<TentViewBasic>> {
-    let inner_body = &body.into_inner();
-    if inner_body.name.len() < 3 || inner_body.name.len() > 48 {
-        return Err(XRPCError::BadRequest(
-            "Expected 'name' property to have a string of length 3 to 48 characters".to_string(),
-        ));
-    } else if inner_body.description.len() > 200 {
-        return Err(XRPCError::BadRequest(
-            "Expected 'description' property to have a string of up to 200 characters".to_string(),
-        ));
-    } else if inner_body.r#type != 0 {
-        return Err(XRPCError::BadRequest(
-            "Invalid type. Expected only 0, as other types do not exist yet.".to_string(),
-        ));
-    } else if inner_body.view_type != 0 {
-        return Err(XRPCError::BadRequest(
-            "Invalid view type. Expected only 0, as for this type other view types do not exist."
-                .to_string(),
-        ));
+    let CreateTentBody {
+        key,
+        name,
+        description,
+        parent,
+        r#type,
+        position,
+        hoist,
+    } = &body.into_inner();
+
+    validate_length! {
+        key in 3..32
+    }
+    validate_length! {
+        name in 3..48
+    }
+    validate_length! {
+        description in ..200
     }
 
-    let category_id = if inner_body.category_id.is_none() {
-        None
-    } else {
-        Some(
-            Uuid::try_parse(inner_body.category_id.clone().unwrap().as_str()).map_err(|_| {
-                XRPCError::BadRequest("Invalid category_id UUID format".to_string())
-            })?,
-        )
-    };
+    let (campsite, member) = query.campsite_membership(&auth)?;
+    let bonfire = query.bonfire()?;
 
     let mut conn = establish_connection().unwrap();
 
-    crate::schema::cds::bonfire::table
-        .filter(
-            crate::schema::cds::bonfire::id
-                .eq(bonfire_id)
-                .and(crate::schema::cds::bonfire::campsite.eq(campsite_id)),
-        )
-        .first::<Bonfire>(&mut conn)
-        .map_err(handle_select_first_error)?;
-
-    let existing_tent_count = crate::schema::cds::tent::table
-        .filter(crate::schema::cds::tent::campsite.eq(campsite_id))
-        .count()
-        .first::<i64>(&mut conn)
-        .expect("Error loading bonfires");
-
-    if existing_tent_count >= 200 {
-        return Err(XRPCError::Forbidden(
-            "Cannot create more than 200 tents in a campsite".to_string(),
-        ));
+    if *hoist {
+        ensure_can_hoist(&mut conn, &campsite.id, &bonfire.id)?;
     }
 
+    let additional_expected_permissions = if *hoist {
+        PermissionFlag::MANAGE_TENTS
+    } else {
+        0
+    };
+
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
-                &auth.campsite.id,
-                bonfire_id,
-                category_id.as_ref(),
-                None
+                &campsite.id,
+                &bonfire.id,
+                parent.as_deref()
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
+            .has_permissions(
+                PermissionFlag::VIEW_TENT
+                    | PermissionFlag::CREATE_TENTS
+                    | additional_expected_permissions
+            ))?
     );
 
     let current_date = Utc::now().naive_utc();
 
     let tents = &diesel::insert_into(crate::schema::cds::tent::table)
         .values(Tent {
-            id: Uuid::new_v4(),
-            campsite: campsite_id.to_string(),
-            bonfire: bonfire_id.to_string(),
-            category: category_id,
-            name: inner_body.name.clone(),
-            description: inner_body.description.clone(),
-            r#type: inner_body.r#type,
-            view_type: inner_body.view_type,
-            priority: inner_body.position,
-            created_by: auth.actor.did.clone(),
+            key: key.clone(),
+            campsite: campsite.id.clone(),
+            bonfire: bonfire.id.clone(),
+            parent: parent.clone(),
+            name: name.clone(),
+            description: description.clone(),
+            r#type: TentType::to_database(r#type.into()).to_string(),
+            priority: *position,
+            created_by: auth.actor_did.clone(),
             created_at: current_date,
-            updated_by: auth.actor.did.clone(),
+            updated_by: auth.actor_did.clone(),
             updated_at: current_date,
+            hoist: *hoist,
         })
         .load::<Tent>(&mut conn)
         .map_err(handle_select_first_error)?;
 
     let first_tent = tents.first().unwrap();
 
-    let first_message = &diesel::insert_into(crate::schema::cds::tent_message::table)
-        .values(system_message(
-            campsite_id,
-            &first_tent.id,
-            &auth.actor.did,
-            current_date,
-            ContentComponent::System(SystemMessage::TentCreated {
-                tent_name: inner_body.name.clone(),
-            }),
-        ))
-        .load::<TentMessage>(&mut conn)
-        .map_err(handle_select_first_error)?;
-    let first_message = first_message.first().unwrap();
-
-    let (actor, profile) = get_profile_from_actor(
-        &auth.auth.client,
-        &auth.auth.did_document_storage,
-        auth.actor,
-    )
-    .await
-    .map_err(|_| XRPCError::InternalServerError)?;
-
     let tent_view = tent_view_basic(&first_tent);
 
     event_next_tent(event_subject, &first_tent, false, "TentCreated", &tent_view);
-    event_next_campsite(
-        event_subject,
-        &auth.campsite.id,
-        0,
-        "MessageCreated",
-        &message_view_basic(
-            &first_tent,
-            &first_message,
-            Some(&actor),
-            profile.as_ref(),
-            Some(&auth.member),
-        ),
-    );
 
     return Ok(Json(tent_view));
 }

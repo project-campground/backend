@@ -1,15 +1,13 @@
-use atproto_identity::storage_lru::LruDidDocumentStorage;
 use campground_lexicon::chat::campground::invite::CampsiteInviteViewCampsite;
 use cds_schema::{models::cds::CampsiteInvite, schema::cds::campsite_invite};
 use chrono::{NaiveDateTime, Utc};
 use diesel::RunQueryDsl;
-use reqwest::Client;
 use rocket::{State, serde::json::Json};
 use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    database::{establish_connection, profiles::get_profile_from_actor},
+    database::establish_connection,
     expect_permission,
     helpers::{
         api::handle_select_first_error,
@@ -20,9 +18,10 @@ use crate::{
         ws::event_next_campsite,
     },
     realtime::data::ReactiveSubject,
+    types::campsite::{CampsiteReferenceQuery, HasCampsiteReference},
     views::invites::campsite_invite_view_campsite,
     xrpc::{
-        campsite::CampsiteInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
@@ -34,16 +33,11 @@ pub struct CreateInviteBody {
     allowed_amount: Option<i32>,
 }
 
-#[post(
-    "/xrpc/chat.campground.invite.createInvite?<campsite_id>",
-    data = "<body>"
-)]
-pub async fn create_invite(
-    auth: CampsiteInfo<'_>,
+#[post("/xrpc/chat.campground.invite.createInvite?<query..>", data = "<body>")]
+pub async fn create_invite<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    client: &State<Client>,
-    did_document_storage: &State<LruDidDocumentStorage>,
-    campsite_id: &str,
+    query: CampsiteReferenceQuery<'a>,
     body: Json<CreateInviteBody>,
 ) -> Result<Json<CampsiteInviteViewCampsite>> {
     let inner_body = &body.into_inner();
@@ -59,23 +53,22 @@ pub async fn create_invite(
         ));
     }
 
+    let (campsite, member) = query.campsite_membership(&auth)?;
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| permission
                 .fetch_roles()
                 .has_permissions(PermissionFlag::CREATE_INVITES))?
     );
 
     let mut conn = establish_connection().unwrap();
-    let (actor, profile) = &get_profile_from_actor(client, did_document_storage, auth.actor)
-        .await
-        .map_err(|_| XRPCError::Unauthorized)?;
+    let (actor, profile) = auth.profile()?;
 
     let invite = &diesel::insert_into(campsite_invite::table)
         .values(CampsiteInvite {
             id: Uuid::new_v4(),
-            campsite: campsite_id.to_string(),
+            campsite: campsite.id.clone(),
             allowed_uses: inner_body.allowed_amount,
             expires_at: inner_body.expires_at,
             created_by: actor.did.clone(),
@@ -89,7 +82,7 @@ pub async fn create_invite(
 
     event_next_campsite(
         event_subject,
-        &auth.campsite.id,
+        &campsite.id,
         PermissionFlag::MANAGE_INVITES,
         "InviteCreated",
         &campsite_invite_view,

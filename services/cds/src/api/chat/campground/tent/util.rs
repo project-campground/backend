@@ -1,12 +1,14 @@
-use cds_schema::models::cds::{Bonfire, Campsite, CampsiteMember, TentCategory};
+use cds_schema::{
+    models::cds::{Bonfire, Campsite, CampsiteMember},
+    schema::cds,
+};
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl, RunQueryDsl};
-use uuid::Uuid;
 
 use crate::{
     database::DbConnection,
     expect_permission,
     helpers::{
-        api::handle_select_first_error,
+        api::{handle_all_db_errors, handle_select_first_error},
         permissions::{
             PermissionFlag,
             check::{PermissionCheck, PermissionCheckTestable, scoped_permission},
@@ -21,11 +23,11 @@ pub fn check_bonfire_existence(
     member: &CampsiteMember,
     moved_bonfire_id: &str,
 ) -> Result<(), XRPCError> {
-    let bonfires = &crate::schema::cds::bonfire::table
+    let bonfires = &cds::bonfire::table
         .filter(
-            crate::schema::cds::bonfire::id
+            cds::bonfire::id
                 .eq(moved_bonfire_id)
-                .and(crate::schema::cds::bonfire::campsite.eq(&campsite.id)),
+                .and(cds::bonfire::campsite.eq(&campsite.id)),
         )
         .load::<Bonfire>(conn)
         .map_err(handle_select_first_error)?;
@@ -43,24 +45,24 @@ pub fn check_bonfire_existence(
                 permission.fetch_roles(),
                 &campsite.id,
                 &moved_bonfire_id,
-                None,
                 None
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
+            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );
 
     return Ok(());
 }
 
-pub fn check_category_existence(
+pub fn check_parent_existence<'a>(
     conn: &mut DbConnection,
     campsite: &Campsite,
     member: &CampsiteMember,
-    category_id: Uuid,
+    parent: &'a str,
 ) -> Result<String, XRPCError> {
-    let tent_categories = &crate::schema::cds::tent_category::table
-        .filter(crate::schema::cds::tent_category::id.eq(category_id))
-        .load::<TentCategory>(conn)
+    let tent_categories = &cds::tent::table
+        .filter(cds::tent::key.eq(parent))
+        .select((cds::tent::campsite, cds::tent::bonfire))
+        .load::<(String, String)>(conn)
         .map_err(handle_select_first_error)?;
 
     if tent_categories.len() == 0 {
@@ -70,7 +72,7 @@ pub fn check_category_existence(
     let tent_category = tent_categories.first().unwrap();
 
     // Can't move tent out of campsite
-    if tent_category.campsite != campsite.id {
+    if tent_category.0 != campsite.id {
         return Err(XRPCError::NotFound);
     }
 
@@ -81,19 +83,50 @@ pub fn check_category_existence(
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
                 &campsite.id,
-                &tent_category.bonfire,
-                Some(&category_id),
-                None
+                &tent_category.1,
+                Some(parent)
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_TENTS))?
+            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );
 
-    return Ok(tent_category.bonfire.clone());
+    return Ok(tent_category.1.clone());
+}
+pub fn can_hoist_tent(
+    conn: &mut DbConnection,
+    campsite: &str,
+    bonfire: &str,
+) -> Result<bool, diesel::result::Error> {
+    let count = cds::tent::table
+        .filter(
+            cds::tent::campsite
+                .eq(campsite)
+                .and(cds::tent::bonfire.eq(bonfire))
+                .and(cds::tent::hoist.eq(true)),
+        )
+        .count()
+        .first::<i64>(conn)?;
+
+    return Ok(count < 200);
+}
+pub fn ensure_can_hoist(
+    conn: &mut DbConnection,
+    campsite: &str,
+    bonfire: &str,
+) -> Result<(), XRPCError> {
+    let can_hoist = can_hoist_tent(conn, campsite, bonfire).map_err(handle_all_db_errors)?;
+
+    if !can_hoist {
+        return Err(XRPCError::Forbidden(
+            "Cannot hoist more than 200 tents".to_string(),
+        ));
+    }
+
+    Ok(())
 }
 
 #[macro_export]
 macro_rules! make_room_for_items {
-    ($table: path, $id_column: path, $priority_column: path, $filter: expr; $conn: expr, $position: expr) => {
+    (<$T: tt> $table: path, $id_column: path, $priority_column: path, $filter: expr; $conn: expr, $position: expr) => {
         let items_exist_in_pos = $table
             .filter(
                 $filter
@@ -123,6 +156,6 @@ macro_rules! make_room_for_items {
             )
             .set(($priority_column.eq($priority_column + 1)))
             .returning(($id_column, $priority_column))
-            .load::<(Uuid, i32)>($conn);
+            .load::<($T, i32)>($conn);
     };
 }

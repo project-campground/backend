@@ -58,22 +58,11 @@ pub enum ReactiveSubjectData {
     },
     /// Redirects a campsite WebSocket message to any member who can view the bonfire and is currently viewing the campsite.
     ///
-    /// > **NOTE:** This only requires permissions to have tent category visible in the API.
-    Category {
-        campsite_id: String,
-        bonfire_id: String,
-        category_id: Uuid,
-        deleted: bool,
-        binary: Vec<u8>,
-    },
-    /// Redirects a campsite WebSocket message to any member who can view the bonfire and is currently viewing the campsite.
-    ///
     /// > **NOTE:** This only requires permissions to have tent visible in the API.
     Tent {
         campsite_id: String,
         bonfire_id: String,
-        category_id: Option<Uuid>,
-        tent_id: Uuid,
+        tent: String,
         deleted: bool,
         binary: Vec<u8>,
     },
@@ -97,8 +86,7 @@ pub enum ReactiveSubjectData {
         campsite_id: String,
 
         bonfire_id: String,
-        category_id: Option<Uuid>,
-        tent_id: Option<Uuid>,
+        tent_id: Option<String>,
 
         user_id: Option<String>,
         role_id: Option<Uuid>,

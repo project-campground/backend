@@ -1,89 +1,71 @@
-use campground_lexicon::chat::campground::member::{GetMembersOutput, MemberViewBasic};
+use campground_lexicon::chat::campground::member::MemberViewBasic;
 use cds_schema::{
     models::cds::{Actor, CampsiteMember, Profile},
-    schema::cds::{campsite_member, profile},
+    schema::cds::{actor, campsite_member, profile},
 };
 use diesel::{BoolExpressionMethods, ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
 use rocket::serde::json::Json;
 
 use crate::{
     database::establish_connection,
-    helpers::api::handle_select_first_error,
-    helpers::{deduplicate_list, lower_list},
-    views::members::member_view_basic,
-    xrpc::{
-        campsite::CampsiteInfoBasic,
-        error::{Result, XRPCError},
+    types::{
+        campsite::{CampsiteItemListQuery, HasCampsiteReference},
+        member::MemberListReferenceQuery,
     },
+    views::members::member_view_basic,
+    xrpc::{auth::Authorization, error::Result},
 };
 
-#[get(
-    "/xrpc/chat.campground.member.getMembers?<campsite_id>&<limit>&<offset>",
-    rank = 1
-)]
-pub async fn get_members_any(
-    _auth: CampsiteInfoBasic<'_>,
-    campsite_id: &str,
-    limit: Option<i64>,
-    offset: Option<i64>,
-) -> Result<Json<GetMembersOutput<MemberViewBasic>>> {
-    let limit = limit.unwrap_or(50);
-    let offset = offset.unwrap_or(0);
+#[get("/xrpc/chat.campground.member.getMembers?<query..>", rank = 1)]
+pub async fn get_members_any<'a>(
+    auth: Authorization<'a>,
+    query: CampsiteItemListQuery<'a>,
+) -> Result<Json<Vec<MemberViewBasic>>> {
+    let CampsiteItemListQuery {
+        limit,
+        offset,
+        campsite_id: _,
+    } = query;
+
+    let (campsite, _) = query.campsite_membership(&auth)?;
 
     let mut conn = establish_connection().unwrap();
 
-    let members = crate::schema::cds::campsite_member::table
-        .filter(crate::schema::cds::campsite_member::campsite.eq(campsite_id))
+    let members = campsite_member::table
+        .filter(campsite_member::campsite.eq(&campsite.id))
         .limit(limit)
         .offset(offset)
-        .inner_join(
-            crate::schema::cds::actor::table
-                .on(crate::schema::cds::actor::did.eq(campsite_member::actor)),
-        )
+        .inner_join(actor::table.on(actor::did.eq(campsite_member::actor)))
         .left_join(profile::table.on(profile::actor.eq(campsite_member::actor)))
-        .load::<(CampsiteMember, Actor, Option<Profile>)>(&mut conn)
-        .expect("Error loading members")
+        .load::<(CampsiteMember, Actor, Option<Profile>)>(&mut conn)?
         .iter()
         .map(|a| member_view_basic(&a.0, a.2.as_ref(), &a.1))
         .collect::<Vec<MemberViewBasic>>();
 
-    return Ok(Json(GetMembersOutput::<MemberViewBasic> { members }));
+    return Ok(Json(members));
 }
 
-#[get(
-    "/xrpc/chat.campground.campsite.getMembers?<campsite_id>&<actors>",
-    rank = 2
-)]
-pub async fn get_members_given(
-    _auth: CampsiteInfoBasic<'_>,
-    campsite_id: &str,
-    actors: Vec<&str>,
-) -> Result<Json<GetMembersOutput<MemberViewBasic>>> {
-    let actors = deduplicate_list(lower_list(actors));
-    if actors.len() > 25 || actors.len() == 0 {
-        return Err(XRPCError::BadRequest(
-            "actors query must have at least 1 actor and less than or equal to 25".to_string(),
-        ));
-    }
-
+#[get("/xrpc/chat.campground.campsite.getMembers?<query..>", rank = 2)]
+pub async fn get_members_given<'a>(
+    auth: Authorization<'a>,
+    query: MemberListReferenceQuery<'a>,
+) -> Result<Json<Vec<MemberViewBasic>>> {
     let mut conn = establish_connection().unwrap();
 
-    let members = crate::schema::cds::campsite_member::table
+    let (campsite, _) = query.campsite_membership(&auth)?;
+
+    let members = campsite_member::table
         .filter(
-            crate::schema::cds::campsite_member::campsite
-                .eq(campsite_id)
-                .and(crate::schema::cds::campsite_member::actor.eq_any(actors)),
+            campsite_member::campsite
+                .eq(&campsite.id)
+                .and(campsite_member::actor.eq_any(&query.actors)),
         )
-        .inner_join(
-            crate::schema::cds::actor::table
-                .on(crate::schema::cds::actor::did.eq(campsite_member::actor)),
-        )
+        .inner_join(actor::table.on(actor::did.eq(campsite_member::actor)))
         .left_join(profile::table.on(profile::actor.eq(campsite_member::actor)))
-        .load::<(CampsiteMember, Actor, Option<Profile>)>(&mut conn)
-        .map_err(handle_select_first_error)?
+        .load::<(CampsiteMember, Actor, Option<Profile>)>(&mut conn)?
         .iter()
-        .map(|a| member_view_basic(&a.0, a.2.as_ref(), &a.1))
+        .map(|(member, actor, profile)| member_view_basic(&member, profile.as_ref(), &actor))
         .collect::<Vec<MemberViewBasic>>();
 
-    return Ok(Json(GetMembersOutput::<MemberViewBasic> { members }));
+    return Ok(Json(members));
 }

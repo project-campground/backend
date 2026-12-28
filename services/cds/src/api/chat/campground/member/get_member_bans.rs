@@ -1,4 +1,4 @@
-use campground_lexicon::chat::campground::member::GetMemberBansOutput;
+use campground_lexicon::chat::campground::member::MemberBanView;
 use cds_schema::{
     models::cds::{Actor, CampsiteBan, Profile},
     schema::cds::{self, member_ban},
@@ -9,37 +9,31 @@ use rocket::serde::json::Json;
 use crate::{
     database::establish_connection,
     expect_permission,
-    helpers::{
-        api::handle_select_first_error,
-        permissions::{
-            PermissionFlag,
-            check::{PermissionCheck, PermissionCheckTestable},
-        },
+    helpers::permissions::{
+        PermissionFlag,
+        check::{PermissionCheck, PermissionCheckTestable},
     },
+    types::campsite::{CampsiteItemListQuery, HasCampsiteReference},
     views::members::member_ban_view,
-    xrpc::{
-        campsite::CampsiteInfo,
-        error::{Result, XRPCError},
-    },
+    xrpc::{auth::Authorization, error::Result},
 };
 
-#[get("/xrpc/chat.campground.member.getMemberBans?<campsite_id>&<offset>&<limit>")]
-pub async fn get_member_bans(
-    auth: CampsiteInfo<'_>,
-    campsite_id: &str,
-    offset: Option<i32>,
-    limit: Option<i32>,
-) -> Result<Json<GetMemberBansOutput>> {
-    let offset = offset.unwrap_or(0);
-    let limit = limit.unwrap_or(50);
+#[get("/xrpc/chat.campground.member.getMemberBans?<query..>")]
+pub async fn get_member_bans<'a>(
+    auth: Authorization<'a>,
+    query: CampsiteItemListQuery<'a>,
+) -> Result<Json<Vec<MemberBanView>>> {
+    let CampsiteItemListQuery {
+        limit,
+        offset,
+        campsite_id: _,
+    } = query;
 
-    if limit > 100 || limit < 1 || offset < 0 {
-        return Err(XRPCError::BadRequest("Expected 'limit' query to be between (and including) 1 and 100, as well as 'offset' query to be positive integer or 0".to_string()));
-    }
+    let (campsite, member) = query.campsite_membership(&auth)?;
 
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| permission
                 .fetch_roles()
                 .has_permissions(PermissionFlag::BAN_MEMBERS))?
@@ -48,14 +42,15 @@ pub async fn get_member_bans(
     let mut conn = establish_connection().unwrap();
 
     let member_bans = member_ban::table
-        .filter(member_ban::campsite.eq(campsite_id))
+        .filter(member_ban::campsite.eq(&campsite.id))
+        .limit(limit)
+        .offset(offset)
         .left_join(cds::profile::table.on(cds::profile::actor.eq(member_ban::target)))
         .inner_join(cds::actor::table.on(cds::actor::did.eq(member_ban::target)))
-        .load::<(CampsiteBan, Option<Profile>, Actor)>(&mut conn)
-        .map_err(handle_select_first_error)?
+        .load::<(CampsiteBan, Option<Profile>, Actor)>(&mut conn)?
         .iter()
-        .map(|x| member_ban_view(&x.0, x.1.as_ref(), &x.2))
+        .map(|(member_ban, profile, actor)| member_ban_view(&member_ban, profile.as_ref(), &actor))
         .collect();
 
-    Ok(Json(GetMemberBansOutput { member_bans }))
+    Ok(Json(member_bans))
 }

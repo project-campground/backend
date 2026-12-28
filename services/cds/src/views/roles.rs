@@ -55,7 +55,7 @@ pub fn ensure_no_higher_role(
     is_owner: bool,
     all_roles: &mut Vec<Role>,
     given_role_priority: i32,
-    member_roles: Vec<Option<Uuid>>,
+    member_roles: &Vec<Option<Uuid>>,
 ) -> Result<(), XRPCError> {
     if is_owner {
         return Ok(());

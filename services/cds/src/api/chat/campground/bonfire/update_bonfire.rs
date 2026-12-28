@@ -17,10 +17,15 @@ use crate::{
         ws::event_next_bonfire,
     },
     realtime::data::ReactiveSubject,
-    util::params::{OptionValidity, ensure_valid_modified_uri},
+    types::{
+        bonfire::{BonfireReferenceQuery, HasBonfireReference},
+        campsite::HasCampsiteReference,
+    },
+    util::params::ensure_valid_modified_uri,
+    validate_length,
     views::bonfires::bonfire_view_basic,
     xrpc::{
-        campsite::BonfireInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
@@ -36,13 +41,13 @@ pub struct UpdateBonfireBody<'a> {
 }
 
 #[post(
-    "/xrpc/chat.campground.bonfire.updateBonfire?<bonfire_id>",
+    "/xrpc/chat.campground.bonfire.updateBonfire?<query..>",
     data = "<body>"
 )]
 pub async fn update_bonfire<'a>(
-    auth: BonfireInfo<'_>,
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    bonfire_id: &str,
+    query: BonfireReferenceQuery<'a>,
     body: Json<UpdateBonfireBody<'a>>,
 ) -> Result<Json<BonfireViewBasic>> {
     let UpdateBonfireBody {
@@ -52,24 +57,14 @@ pub async fn update_bonfire<'a>(
         avatar_uri,
         banner_uri,
     } = &body.into_inner();
-    let name = &name
-        .clone()
-        .ensure_validity(|x| x.len() >= 3 && x.len() <= 48)
-        .map_err(|_| {
-            XRPCError::BadRequest(
-                "Expected 'name' property to have a string of length 3 to 48 characters"
-                    .to_string(),
-            )
-        })?;
-    let description = &description
-        .clone()
-        .ensure_validity(|x| x.len() <= 200)
-        .map_err(|_| {
-            XRPCError::BadRequest(
-                "Expected 'description' property to have a string of up to 200 characters"
-                    .to_string(),
-            )
-        })?;
+
+    validate_length! {
+        name? in 3..48
+    }
+    validate_length! {
+        description? in ..200
+    }
+
     let avatar_uri = &ensure_valid_modified_uri(avatar_uri)
         .map_err(|x| XRPCError::BadRequest(x.to_string()))?
         .map_passed(|x| x.to_string());
@@ -77,36 +72,39 @@ pub async fn update_bonfire<'a>(
         .map_err(|x| XRPCError::BadRequest(x.to_string()))?
         .map_passed(|x| x.to_string());
 
-    let mut conn = establish_connection().unwrap();
+    let (campsite, member) = query.campsite_membership(&auth)?;
+
+    let bonfire = query.bonfire()?;
 
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
-                &auth.campsite.id,
-                bonfire_id,
-                None,
+                &campsite.id,
+                query.bonfire_id,
                 None
             )
-            .has_permissions(PermissionFlag::VIEW_CONTENT | PermissionFlag::MANAGE_BONFIRES))?
+            .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_BONFIRES))?
     );
 
     let current_date = Utc::now().naive_utc();
 
+    let mut conn = establish_connection().unwrap();
+
     let bonfire = diesel::update(cds::bonfire::table)
         .filter(
             cds::bonfire::campsite
-                .eq(&auth.bonfire.campsite)
-                .and(cds::bonfire::id.eq(bonfire_id)),
+                .eq(&campsite.id)
+                .and(cds::bonfire::id.eq(query.bonfire_id)),
         )
         .set((
-            cds::bonfire::name.eq(name.clone().unwrap_or(auth.bonfire.name)),
-            cds::bonfire::description.eq(description.clone().unwrap_or(auth.bonfire.description)),
-            cds::bonfire::priority.eq(position.clone().unwrap_or(auth.bonfire.priority)),
-            cds::bonfire::avatar.eq(avatar_uri.clone().with_fallback(auth.bonfire.avatar)),
-            cds::bonfire::banner.eq(banner_uri.clone().with_fallback(auth.bonfire.banner)),
-            cds::bonfire::updated_by.eq(&auth.actor.did),
+            cds::bonfire::name.eq(name.clone().unwrap_or(bonfire.name)),
+            cds::bonfire::description.eq(description.clone().unwrap_or(bonfire.description)),
+            cds::bonfire::priority.eq(position.clone().unwrap_or(bonfire.priority)),
+            cds::bonfire::avatar.eq(avatar_uri.clone().with_fallback(bonfire.avatar)),
+            cds::bonfire::banner.eq(banner_uri.clone().with_fallback(bonfire.banner)),
+            cds::bonfire::updated_by.eq(&auth.actor_did),
             cds::bonfire::updated_at.eq(current_date),
         ))
         .load::<Bonfire>(&mut conn)

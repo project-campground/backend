@@ -150,6 +150,7 @@ mod database;
 mod helpers;
 mod identity;
 mod realtime;
+mod types;
 mod util;
 mod views;
 mod xrpc;

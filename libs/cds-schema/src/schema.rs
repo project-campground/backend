@@ -87,8 +87,7 @@ pub mod cds {
             role -> Nullable<Uuid>,
             actor -> Nullable<Varchar>,
             bonfire -> Varchar,
-            category -> Nullable<Uuid>,
-            tent -> Nullable<Uuid>,
+            tent -> Nullable<Varchar>,
             created_by -> Varchar,
             created_at -> Timestamp,
             updated_by -> Varchar,
@@ -148,52 +147,34 @@ pub mod cds {
     }
 
     diesel::table! {
-        cds.tent (id) {
-            id -> Uuid,
+        cds.tent (campsite, key) {
+            key -> Varchar,
             campsite -> Varchar,
             bonfire -> Varchar,
-            category -> Nullable<Uuid>,
+            parent -> Nullable<Varchar>,
             name -> Varchar,
             #[sql_name = "type"]
-            type_ -> Int2,
-            view_type -> Int2,
+            type_ -> Varchar,
             description -> Varchar,
             priority -> Int4,
             created_by -> Varchar,
             created_at -> Timestamp,
             updated_by -> Varchar,
             updated_at -> Timestamp,
+            hoist -> Bool,
         }
     }
 
     diesel::table! {
-        cds.tent_category (id) {
-            id -> Uuid,
+        cds.tent_record (tent, key, collection) {
+            tent -> Varchar,
             campsite -> Varchar,
-            bonfire -> Varchar,
-            name -> Varchar,
-            description -> Varchar,
-            priority -> Int4,
-            created_by -> Varchar,
-            created_at -> Timestamp,
-            updated_by -> Varchar,
-            updated_at -> Timestamp,
-        }
-    }
-
-    diesel::table! {
-        cds.tent_message (id) {
-            id -> Uuid,
-            campsite -> Varchar,
-            tent -> Uuid,
-            content -> Varchar,
-            replying_to -> Array<Nullable<Uuid>>,
+            key -> Varchar,
+            collection -> Varchar,
             created_by -> Varchar,
             created_at -> Timestamp,
             updated_at -> Nullable<Timestamp>,
-            components -> Array<Nullable<Jsonb>>,
-            #[sql_name = "type"]
-            type_ -> Int2,
+            value -> Jsonb,
         }
     }
 
@@ -203,13 +184,10 @@ pub mod cds {
     diesel::joinable!(member_ban -> campsite (campsite));
     diesel::joinable!(permission -> bonfire (bonfire));
     diesel::joinable!(permission -> campsite (campsite));
-    diesel::joinable!(permission -> tent (tent));
-    diesel::joinable!(permission -> tent_category (category));
     diesel::joinable!(role -> campsite (campsite));
     diesel::joinable!(tent -> bonfire (bonfire));
     diesel::joinable!(tent -> campsite (campsite));
-    diesel::joinable!(tent_category -> campsite (campsite));
-    diesel::joinable!(tent_message -> tent (tent));
+    diesel::joinable!(tent_record -> campsite (campsite));
 
     diesel::allow_tables_to_appear_in_same_query!(
         actor,
@@ -223,7 +201,6 @@ pub mod cds {
         profile_post,
         role,
         tent,
-        tent_category,
-        tent_message,
+        tent_record,
     );
 }

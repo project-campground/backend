@@ -1,4 +1,4 @@
-use crate::chat::campground::{member::MemberViewBasic, role::RoleViewBasic, tent::TentViewBasic};
+use crate::chat::campground::{member::MemberViewBasic, role::RoleViewBasic};
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,11 +37,4 @@ pub struct CampsiteViewDetailed {
 
     pub roles: Vec<RoleViewBasic>,
     pub me: MemberViewBasic,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateCampsiteOutput {
-    pub campsite: CampsiteViewDetailed,
-    pub default_tent: TentViewBasic,
 }

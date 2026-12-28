@@ -1,13 +1,12 @@
 use std::collections::HashMap;
 
 use atproto_identity::storage_lru::LruDidDocumentStorage;
-use cds_schema::models::cds::{Bonfire, Tent, TentCategory};
+use cds_schema::models::cds::{Bonfire, Tent};
 use reqwest::Client;
 use rocket::State;
 use rsky_common::cbor_to_struct;
 use rxrust::Observer;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 use ws::Message;
 
 use crate::{
@@ -23,8 +22,7 @@ use crate::{
 pub struct CampsiteMemberPermissions {
     pub roles: u32,
     pub bonfires: HashMap<String, u64>,
-    pub categories: HashMap<Uuid, u64>,
-    pub tents: HashMap<Uuid, u64>,
+    pub tents: HashMap<String, u64>,
 }
 
 pub async fn get_did_from_auth(
@@ -137,25 +135,6 @@ pub fn event_next_bonfire<T>(
         }
     });
 }
-pub fn event_next_category<T>(
-    event_subject: &State<ReactiveSubject>,
-    category: &TentCategory,
-    deleted: bool,
-    data_type: &str,
-    payload: &T,
-) where
-    T: Serialize,
-{
-    event_next(event_subject, data_type, payload, |binary| {
-        ReactiveSubjectData::Category {
-            campsite_id: category.campsite.clone(),
-            bonfire_id: category.bonfire.clone(),
-            category_id: category.id,
-            deleted,
-            binary,
-        }
-    });
-}
 pub fn event_next_tent<T>(
     event_subject: &State<ReactiveSubject>,
     tent: &Tent,
@@ -169,8 +148,7 @@ pub fn event_next_tent<T>(
         ReactiveSubjectData::Tent {
             campsite_id: tent.campsite.clone(),
             bonfire_id: tent.bonfire.clone(),
-            category_id: tent.category.clone(),
-            tent_id: tent.id,
+            tent: tent.key.clone(),
             deleted,
             binary,
         }

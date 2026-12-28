@@ -14,11 +14,8 @@ pub struct PermissionViewEmbedded {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionViewDetailed {
-    // pub id: Uuid,
-    // pub campsite_id: String,
     pub bonfire_id: String,
-    pub category_id: Option<Uuid>,
-    pub tent_id: Option<Uuid>,
+    pub tent: Option<String>,
 
     pub member: Option<MemberViewAuthor>,
     pub role: Option<RoleViewBasic>,

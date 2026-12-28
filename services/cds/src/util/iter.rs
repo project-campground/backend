@@ -1,5 +1,4 @@
 use cds_schema::models::cds::{Permission, Role};
-use uuid::Uuid;
 
 pub trait HasPermissionOverrides {
     fn get_permissions(&self) -> u64;
@@ -32,8 +31,8 @@ impl HasPermissionOverrides for Permission {
         self.permissions as u64
     }
 }
-impl HasPermissionOverrides for (Option<Uuid>, Option<Uuid>, i64) {
+impl HasPermissionOverrides for (Option<String>, i64) {
     fn get_permissions(&self) -> u64 {
-        self.2 as u64
+        self.1 as u64
     }
 }

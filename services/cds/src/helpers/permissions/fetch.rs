@@ -31,11 +31,10 @@ pub fn fetch_all_permissions(campsite_id: &str, actor: &str) -> Result<Vec<Permi
 pub fn fetch_leveled_permissions(
     campsite_id: &str,
     bonfire_id: &str,
-    category_id: Option<Uuid>,
-    tent_id: Option<Uuid>,
+    tent_id: Option<&str>,
     actor: &str,
     role_ids: &Vec<Uuid>,
-) -> Result<Vec<(Option<Uuid>, Option<Uuid>, i64)>, XRPCError> {
+) -> Result<Vec<(Option<String>, i64)>, XRPCError> {
     let mut conn = establish_connection().unwrap();
     permission::table
         .filter(
@@ -52,22 +51,14 @@ pub fn fetch_leveled_permissions(
                     permission::bonfire
                         .eq(bonfire_id)
                         .and(permission::tent.is_null())
-                        .and(permission::category.is_null())
                         .or(permission::tent
                             .eq(tent_id)
-                            .and::<bool, Bool>(tent_id.is_some())
-                            .or(permission::category
-                                .eq(category_id)
-                                .and::<bool, Bool>(category_id.is_some()))),
+                            .and::<bool, Bool>(tent_id.is_some())),
                 ),
         )
         // Reduce required parsing
-        .select((
-            permission::category,
-            permission::tent,
-            permission::permissions,
-        ))
-        .load::<(Option<Uuid>, Option<Uuid>, i64)>(&mut conn)
+        .select((permission::tent, permission::permissions))
+        .load::<(Option<String>, i64)>(&mut conn)
         .map_err(handle_select_first_error)
 }
 /// ## Summary
@@ -79,8 +70,7 @@ pub fn fetch_leveled_permissions(
 pub async fn fetch_only_specific_permissions(
     campsite_id: &str,
     bonfire_id: &str,
-    category_id: Option<Uuid>,
-    tent_id: Option<Uuid>,
+    tent: Option<&str>,
     actor: &str,
     role_ids: &Vec<Uuid>,
 ) -> Result<Vec<Permission>, XRPCError> {
@@ -100,24 +90,11 @@ pub async fn fetch_only_specific_permissions(
                     // Either bonfire
                     permission::bonfire
                         .eq(bonfire_id)
-                        .and(
-                            permission::tent
-                                .is_null()
-                                .and::<bool, Bool>(tent_id.is_none()),
-                        )
-                        .and(
-                            permission::category
-                                .is_null()
-                                .and::<bool, Bool>(category_id.is_none()),
-                        )
+                        .and(permission::tent.is_null().and::<bool, Bool>(tent.is_none()))
                         // Or tent if specified
                         .or(permission::tent
                             .is_not_null()
-                            .and(permission::tent.eq(tent_id)))
-                        // Or category if specified
-                        .or(permission::category
-                            .is_not_null()
-                            .and(permission::category.eq(category_id))),
+                            .and(permission::tent.eq(tent))),
                 ),
         )
         .load::<Permission>(&mut conn)

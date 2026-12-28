@@ -17,22 +17,24 @@ use crate::{
         api::handle_all_db_errors, filtered::get_allowed_and_denied_item_ids,
         permissions::PermissionFlag,
     },
-    xrpc::{campsite::CampsiteInfo, error::Result},
+    types::campsite::{CampsiteReferenceQuery, HasCampsiteReference},
+    xrpc::{auth::Authorization, error::Result},
 };
 
-#[get("/xrpc/chat.campground.bonfire.getBonfires?<campsite_id>")]
-pub async fn get_bonfires(
-    auth: CampsiteInfo<'_>,
-    campsite_id: &str,
+#[get("/xrpc/chat.campground.bonfire.getBonfires?<query..>")]
+pub async fn get_bonfires<'a>(
+    auth: Authorization<'a>,
+    query: CampsiteReferenceQuery<'a>,
 ) -> Result<Json<Vec<BonfireViewInList>>> {
-    if auth.member.actor == auth.campsite.owner {
-        return get_bonfire_no_checks(campsite_id).await;
+    let (campsite, member) = query.campsite_membership(&auth)?;
+
+    if member.actor == campsite.owner {
+        return get_bonfire_no_checks(&campsite.id).await;
     }
 
     let mut conn = establish_connection().unwrap();
 
-    let roles = auth
-        .member
+    let roles = member
         .roles
         .iter()
         .filter_map(|x| x.clone())
@@ -40,12 +42,11 @@ pub async fn get_bonfires(
 
     let (bonfires, bonfire_perms) = conn
         .transaction(|conn| {
-            let role_permissions = get_role_permissions_from_db(conn, campsite_id, &roles)?;
+            let role_permissions = get_role_permissions_from_db(conn, &campsite.id, &roles)?;
             let role_allows =
-                (role_permissions & PermissionFlag::VIEW_CONTENT) == PermissionFlag::VIEW_CONTENT;
+                (role_permissions & PermissionFlag::VIEW_TENT) == PermissionFlag::VIEW_TENT;
 
-            let fetched_permissions =
-                get_bonfire_perms(conn, campsite_id, &roles, &auth.member.actor)?;
+            let fetched_permissions = get_bonfire_perms(conn, &campsite.id, &roles, &member.actor)?;
 
             let bonfire_states = &get_allowed_and_denied_item_ids(
                 &mut fetched_permissions
@@ -72,7 +73,7 @@ pub async fn get_bonfires(
                 crate::schema::cds::bonfire::table
                     .filter(
                         // Scoping
-                        crate::schema::cds::bonfire::campsite.eq(campsite_id).and(
+                        crate::schema::cds::bonfire::campsite.eq(&campsite.id).and(
                             // Home always displayed
                             crate::schema::cds::bonfire::home.or(get_allowed_or_inherited!(
                                 id: crate::schema::cds::bonfire::id,
@@ -161,11 +162,7 @@ fn get_bonfire_perms(
                         .or(permission::actor.eq(actor)),
                 )
                 // Where
-                .and(
-                    permission::tent
-                        .is_null()
-                        .and(permission::category.is_null()),
-                ),
+                .and(permission::tent.is_null()),
         )
         // Reduce required parsing
         .select((

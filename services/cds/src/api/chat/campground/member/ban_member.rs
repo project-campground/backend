@@ -1,12 +1,13 @@
 use atproto_identity::storage_lru::LruDidDocumentStorage;
 use campground_lexicon::chat::campground::member::MemberBanView;
 use cds_schema::{
-    models::cds::{Actor, Campsite, CampsiteBan, CampsiteMember, Profile, Role},
-    schema::cds::{self, campsite_member, profile, role},
+    models::cds::{Actor, Campsite, CampsiteBan, CampsiteMember, Profile},
+    schema::cds::{self, campsite_member, profile},
 };
 use chrono::Utc;
 use diesel::{
-    BoolExpressionMethods, Connection, ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl,
+    BoolExpressionMethods, Connection, ExpressionMethods, JoinOnDsl, OptionalExtension, QueryDsl,
+    RunQueryDsl,
 };
 use reqwest::Client;
 use rocket::{State, serde::json::Json};
@@ -16,7 +17,7 @@ use crate::{
     api::chat::campground::member::remove_member::{
         ensure_user_isnt_higher, remove_campsite_member,
     },
-    database::{actors::get_actor, establish_connection},
+    database::{DbConnection, actors::get_actor, establish_connection},
     expect_permission,
     helpers::{
         api::{handle_all_db_errors, handle_select_first_error},
@@ -27,9 +28,11 @@ use crate::{
         ws::event_next_campsite,
     },
     realtime::data::ReactiveSubject,
+    types::{campsite::HasCampsiteReference, member::MemberReferenceQuery},
+    validate_length,
     views::members::member_ban_view,
     xrpc::{
-        campsite::CampsiteInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
@@ -40,122 +43,145 @@ pub struct CreateBanBody<'a> {
     reason: Option<&'a str>,
 }
 
-#[post(
-    "/xrpc/chat.campground.member.banMember?<campsite_id>&<actor>",
-    data = "<body>"
-)]
+#[post("/xrpc/chat.campground.member.banMember?<query..>", data = "<body>")]
 pub async fn ban_member<'a>(
-    auth: CampsiteInfo<'_>,
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
     client: &State<Client>,
     did_document_storage: &State<LruDidDocumentStorage>,
-    campsite_id: &str,
-    actor: &str,
+    query: MemberReferenceQuery<'a>,
     body: Json<CreateBanBody<'a>>,
 ) -> Result<Json<MemberBanView>> {
-    if actor == auth.actor.did {
+    if query.actor == auth.actor_did {
         return Err(XRPCError::Forbidden(
             "Member cannot ban themselves".to_string(),
         ));
     }
 
-    let inner_body = &body.into_inner();
-    if inner_body.reason.clone().map_or(false, |x| x.len() > 200) {
-        return Err(XRPCError::BadRequest(
-            "Expected 'description' property to have a string of up to 200 characters".to_string(),
-        ));
+    let CreateBanBody { reason } = &body.into_inner();
+
+    validate_length! {
+        reason? in ..200
     }
 
+    let (campsite, executor_member) = query.campsite_membership(&auth)?;
+    let (executor_actor, _) = auth.profile()?;
+
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&executor_member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| permission
                 .fetch_roles()
                 .has_permissions(PermissionFlag::MANAGE_CAMPSITE))?
     );
 
-    let mut conn = establish_connection().unwrap();
-
-    // Make sure the role exists
-    let all_roles = role::table
-        .filter(role::campsite.eq(campsite_id))
-        .load::<Role>(&mut conn)
-        .map_err(handle_select_first_error)?;
-
-    let target_actor = &get_actor(client, did_document_storage, actor)
+    let target_actor = &get_actor(client, did_document_storage, query.actor)
         .await
         .map_err(|_| XRPCError::NotFound)?;
 
-    // FIXME handle actors without profiles better. Don't assume campsite members have profiles
-    let targets = profile::table
-        .filter(profile::actor.eq(&target_actor.did))
-        .left_join(
-            campsite_member::table.on(profile::actor
-                .eq(campsite_member::actor)
-                .and(campsite_member::campsite.eq(campsite_id))),
-        )
-        .load::<(Profile, Option<CampsiteMember>)>(&mut conn)
-        .map_err(handle_select_first_error)?;
+    let mut conn = establish_connection().unwrap();
 
-    if targets.len() < 1 {
-        return add_ban(
-            event_subject,
-            &auth.actor,
-            &auth.campsite,
-            target_actor,
-            inner_body.reason,
-            None,
-        );
-    }
+    conn.transaction(|conn| {
+        let target = campsite_member::table
+            .filter(
+                campsite_member::actor
+                    .eq(&target_actor.did)
+                    .and(campsite_member::campsite.eq(query.campsite_id)),
+            )
+            .left_join(profile::table.on(campsite_member::actor.eq(profile::actor)))
+            .first::<(CampsiteMember, Option<Profile>)>(conn)
+            .optional()?;
 
-    let target = &targets.first().unwrap().clone();
-
-    if let Some(member) = target.1.clone() {
-        ensure_user_isnt_higher(
-            auth.campsite.owner == auth.actor.did,
-            &mut all_roles.clone(),
-            &member.roles,
-            auth.member.roles.clone(),
-        )?;
-
-        conn.transaction(|conn| {
-            remove_campsite_member(
+        if let Some((target_member, target_profile)) = target {
+            return try_ban_existing_member(
                 conn,
                 event_subject,
-                &auth.campsite.id,
-                &member,
-                Some(&target.0),
+                &campsite,
+                &executor_actor,
+                &executor_member,
+                query,
                 &target_actor,
-                actor,
-            )
-        })
-        .map_err(handle_all_db_errors)?;
+                target_profile.as_ref(),
+                &target_member,
+                reason.clone(),
+            );
+        }
+
+        return add_ban(
+            conn,
+            event_subject,
+            &campsite,
+            &executor_actor,
+            target_actor,
+            None,
+            reason.clone(),
+        );
+    })
+}
+
+fn try_ban_existing_member<'a>(
+    conn: &mut DbConnection,
+    event_subject: &State<ReactiveSubject>,
+    campsite: &Campsite,
+    executor_actor: &Actor,
+    executor_member: &CampsiteMember,
+    query: MemberReferenceQuery<'a>,
+    target_actor: &Actor,
+    target_profile: Option<&Profile>,
+    target_member: &CampsiteMember,
+    reason: Option<&'a str>,
+) -> Result<Json<MemberBanView>> {
+    if target_actor.did == campsite.owner {
+        return Err(XRPCError::Forbidden(
+            "Cannot ban campsite owner".to_string(),
+        ));
     }
 
+    let all_roles = query.roles()?;
+
+    ensure_user_isnt_higher(
+        campsite.owner == executor_actor.did,
+        &mut all_roles.clone(),
+        &target_member.roles,
+        executor_member.roles.clone(),
+    )?;
+
+    conn.transaction(|conn| {
+        remove_campsite_member(
+            conn,
+            event_subject,
+            &campsite.id,
+            &target_member,
+            target_profile,
+            &target_actor,
+        )
+    })
+    .map_err(handle_all_db_errors)?;
+
     add_ban(
+        conn,
         event_subject,
-        &auth.actor,
-        &auth.campsite,
+        &campsite,
+        executor_actor,
         target_actor,
-        inner_body.reason,
-        Some(&target.0),
+        target_profile,
+        reason.clone(),
     )
 }
 
 fn add_ban<'a>(
+    conn: &mut DbConnection,
     event_subject: &State<ReactiveSubject>,
-    executor: &Actor,
     campsite: &Campsite,
-    actor: &Actor,
+    executor: &Actor,
+    target_actor: &Actor,
+    target_profile: Option<&Profile>,
     reason: Option<&'a str>,
-    profile: Option<&Profile>,
 ) -> Result<Json<MemberBanView>, XRPCError> {
-    let mut conn = establish_connection().unwrap();
-
     let current_date = Utc::now().naive_utc();
     let ban = &diesel::insert_into(cds::member_ban::table)
         .values(CampsiteBan {
-            target: actor.did.clone(),
+            target: target_actor.did.clone(),
             campsite: campsite.id.clone(),
             reason: reason.map(str::to_string),
             created_at: current_date,
@@ -163,11 +189,11 @@ fn add_ban<'a>(
             updated_at: current_date,
             updated_by: executor.did.clone(),
         })
-        .load::<CampsiteBan>(&mut conn)
+        .load::<CampsiteBan>(conn)
         .map_err(handle_select_first_error)?;
 
     let ban = ban.first().unwrap();
-    let view = member_ban_view(ban, profile, actor);
+    let view = member_ban_view(ban, target_profile, target_actor);
 
     event_next_campsite(
         event_subject,

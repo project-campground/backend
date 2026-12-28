@@ -18,29 +18,31 @@ use crate::{
         ws::event_next_campsite,
     },
     realtime::data::ReactiveSubject,
+    types::{campsite::HasCampsiteReference, member::MemberReferenceQuery},
     views::members::member_ban_view,
     xrpc::{
-        campsite::CampsiteInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
 
-#[post("/xrpc/chat.campground.member.deleteMemberBan?<campsite_id>&<actor>")]
-pub async fn delete_member_ban(
-    auth: CampsiteInfo<'_>,
+#[post("/xrpc/chat.campground.member.deleteMemberBan?<query..>")]
+pub async fn delete_member_ban<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    campsite_id: &str,
-    actor: &str,
+    query: MemberReferenceQuery<'a>,
 ) -> Result<Json<MemberBanView>> {
-    if actor == auth.actor.did {
+    if query.actor == auth.actor_did {
         return Err(XRPCError::Forbidden(
             "Member cannot delete ban from themselves".to_string(),
         ));
     }
 
+    let (campsite, member) = query.campsite_membership(&auth)?;
+
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| permission
                 .fetch_roles()
                 .has_permissions(PermissionFlag::CREATE_INVITES))?
@@ -48,22 +50,22 @@ pub async fn delete_member_ban(
 
     let mut conn = establish_connection().unwrap();
 
-    let (member_ban, profile, target_actor) = member_ban::table
+    let (member_ban, target_actor, profile) = member_ban::table
         .filter(
             member_ban::campsite
-                .eq(campsite_id)
-                .and(member_ban::target.eq(actor)),
+                .eq(&campsite.id)
+                .and(member_ban::target.eq(query.actor)),
         )
-        .left_join(cds::profile::table.on(cds::profile::actor.eq(member_ban::target)))
         .inner_join(cds::actor::table.on(cds::actor::did.eq(member_ban::target)))
-        .first::<(CampsiteBan, Option<Profile>, Actor)>(&mut conn)
+        .left_join(cds::profile::table.on(cds::profile::actor.eq(member_ban::target)))
+        .first::<(CampsiteBan, Actor, Option<Profile>)>(&mut conn)
         .map_err(handle_select_first_error)?;
 
     diesel::delete(member_ban::table)
         .filter(
             member_ban::campsite
-                .eq(campsite_id)
-                .and(member_ban::target.eq(actor)),
+                .eq(&campsite.id)
+                .and(member_ban::target.eq(query.actor)),
         )
         .execute(&mut conn)
         .map_err(handle_select_first_error)?;
@@ -72,7 +74,7 @@ pub async fn delete_member_ban(
 
     event_next_campsite(
         event_subject,
-        &auth.campsite.id,
+        &campsite.id,
         PermissionFlag::BAN_MEMBERS,
         "MemberBanDeleted",
         &view,
