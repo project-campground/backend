@@ -3,15 +3,14 @@ use cds_schema::{
     models::cds::{Actor, CampsiteInvite, Profile},
     schema::cds::{campsite_invite, profile},
 };
-use diesel::{ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
+use diesel::{BoolExpressionMethods, ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
 use rocket::{State, serde::json::Json};
-use uuid::Uuid;
 
 use crate::{
     database::establish_connection,
     expect_permission,
     helpers::{
-        api::{handle_all_db_errors, handle_select_first_error},
+        api::handle_all_db_errors,
         permissions::{
             PermissionFlag,
             check::{PermissionCheck, PermissionCheckTestable},
@@ -19,23 +18,22 @@ use crate::{
         ws::event_next_campsite,
     },
     realtime::data::ReactiveSubject,
+    types::{campsite::HasCampsiteReference, invite::InviteReferenceQuery},
     views::invites::campsite_invite_view_campsite,
-    xrpc::{
-        campsite::CampsiteInfo,
-        error::{Result, XRPCError},
-    },
+    xrpc::{auth::Authorization, error::Result},
 };
 
-#[post("/xrpc/chat.campground.invite.deleteInvite?<campsite>&<invite>")]
-pub async fn delete_invite(
-    auth: CampsiteInfo<'_>,
+#[post("/xrpc/chat.campground.invite.deleteInvite?<query..>")]
+pub async fn delete_invite<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    campsite: &str,
-    invite: Uuid,
+    query: InviteReferenceQuery<'a>,
 ) -> Result<Json<CampsiteInviteViewCampsite>> {
+    let (campsite, member) = query.campsite_membership(&auth)?;
+
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| permission
                 .fetch_roles()
                 .has_permissions(PermissionFlag::MANAGE_INVITES))?
@@ -43,30 +41,29 @@ pub async fn delete_invite(
 
     let mut conn = establish_connection().unwrap();
 
-    let invite = &campsite_invite::table
-        .filter(campsite_invite::id.eq(invite))
+    let (invite, author_actor, author_profile) = &campsite_invite::table
+        .filter(
+            campsite_invite::id
+                .eq(query.invite_id)
+                .and(campsite_invite::campsite.eq(&campsite.id)),
+        )
         .inner_join(
             crate::schema::cds::actor::table
                 .on(crate::schema::cds::actor::did.eq(campsite_invite::created_by)),
         )
         .left_join(profile::table.on(profile::actor.eq(campsite_invite::created_by)))
-        .first::<(CampsiteInvite, Actor, Option<Profile>)>(&mut conn)
-        .map_err(handle_select_first_error)?;
-
-    if invite.0.campsite != campsite {
-        return Err(XRPCError::NotFound);
-    }
+        .first::<(CampsiteInvite, Actor, Option<Profile>)>(&mut conn)?;
 
     diesel::delete(campsite_invite::table)
-        .filter(campsite_invite::id.eq(invite.0.id.clone()))
+        .filter(campsite_invite::id.eq(invite.id.clone()))
         .execute(&mut conn)
         .map_err(handle_all_db_errors)?;
 
-    let view = campsite_invite_view_campsite(&invite.0, invite.2.as_ref(), &invite.1);
+    let view = campsite_invite_view_campsite(&invite, author_profile.as_ref(), &author_actor);
 
     event_next_campsite(
         event_subject,
-        &auth.campsite.id,
+        &campsite.id,
         PermissionFlag::MANAGE_INVITES,
         "InviteDeleted",
         &view,

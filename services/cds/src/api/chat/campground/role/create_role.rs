@@ -14,9 +14,11 @@ use crate::{
         ws::event_next_campsite,
     },
     realtime::data::ReactiveSubject,
+    types::campsite::{CampsiteReferenceQuery, HasCampsiteReference},
+    validate_length,
     views::roles::{from_role_motion, role_view_basic},
     xrpc::{
-        campsite::CampsiteInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
@@ -32,11 +34,11 @@ pub struct CreateRoleBody {
     permissions: u32,
 }
 
-#[post("/xrpc/chat.campground.role.createRole?<campsite>", data = "<body>")]
-pub async fn create_role(
-    auth: CampsiteInfo<'_>,
+#[post("/xrpc/chat.campground.role.createRole?<query..>", data = "<body>")]
+pub async fn create_role<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    campsite: &str,
+    query: CampsiteReferenceQuery<'a>,
     body: Json<CreateRoleBody>,
 ) -> Result<Json<RoleViewBasic>> {
     let CreateRoleBody {
@@ -47,19 +49,16 @@ pub async fn create_role(
         pingable,
         permissions,
     } = &body.into_inner();
-    if name.len() == 0 || name.len() > 64 {
-        return Err(XRPCError::BadRequest(
-            "Expected 'name' property to have a string of length 1 to 64 characters".to_string(),
-        ));
-    } else if colors.clone().map_or(false, |colors| colors.len() > 5) {
-        return Err(XRPCError::BadRequest(
-            "Expected 'colors' property to be an array with max length of 5".to_string(),
-        ));
+
+    validate_length! {
+        name in 1..64
+    }
+    validate_length! {
+        colors? in ..5
     }
 
-    let mut conn = establish_connection().unwrap();
-
-    let existing_roles = get_roles_from_db(&auth.campsite.id)?;
+    let (campsite, member) = query.campsite_membership(&auth)?;
+    let existing_roles = get_roles_from_db(&campsite.id)?;
 
     if existing_roles.len() >= 100 {
         return Err(XRPCError::Forbidden(
@@ -67,12 +66,7 @@ pub async fn create_role(
         ));
     }
 
-    ensure_user_has_manage_role_permission(
-        &auth.campsite,
-        &auth.member,
-        &existing_roles,
-        permissions,
-    )?;
+    ensure_user_has_manage_role_permission(&campsite, &member, &existing_roles, permissions)?;
 
     let lowest_priority = existing_roles
         .iter()
@@ -81,10 +75,11 @@ pub async fn create_role(
 
     let current_date = Utc::now().naive_utc();
 
+    let mut conn = establish_connection().unwrap();
     let role = &diesel::insert_into(crate::schema::cds::role::table)
         .values(Role {
             id: Uuid::new_v4(),
-            campsite: campsite.to_string(),
+            campsite: campsite.id.clone(),
             name: name.clone(),
             colors: colors.clone().map_or(vec![], |colors| {
                 colors
@@ -97,9 +92,9 @@ pub async fn create_role(
             pingable: pingable.clone().unwrap_or(false),
             permissions: *permissions as i32,
             priority: lowest_priority.priority + 1,
-            created_by: auth.actor.did.clone(),
+            created_by: auth.actor_did.clone(),
             created_at: current_date,
-            updated_by: auth.actor.did,
+            updated_by: auth.actor_did,
             updated_at: current_date,
             flags: 0,
             members: vec![],
@@ -108,7 +103,7 @@ pub async fn create_role(
         .map_err(handle_select_first_error)?;
 
     let view = role_view_basic(role);
-    event_next_campsite(event_subject, &auth.campsite.id, 0, "RoleCreated", &view);
+    event_next_campsite(event_subject, &campsite.id, 0, "RoleCreated", &view);
 
     return Ok(Json(view));
 }

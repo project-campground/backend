@@ -8,8 +8,7 @@ use rocket::{State, serde::json::Json};
 use serde::Deserialize;
 
 use crate::{
-    api::chat::campground::query::TentReferenceQuery,
-    database::{establish_connection, profiles::get_profile_from_actor},
+    database::establish_connection,
     expect_permission,
     helpers::{
         permissions::{
@@ -19,10 +18,14 @@ use crate::{
         ws::event_next_tent,
     },
     realtime::data::ReactiveSubject,
+    types::{
+        campsite::HasCampsiteReference,
+        tent::{HasTentReference, TentReferenceQuery},
+    },
     validate_length,
     views::tents::tent_view_basic,
     xrpc::{
-        campsite::TentInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
@@ -36,7 +39,7 @@ pub struct UpdateTentBody<'a> {
 
 #[post("/xrpc/chat.campground.tent.updateTent?<query..>", data = "<body>")]
 pub async fn update_tent<'a>(
-    auth: TentInfo<'_>,
+    auth: Authorization<'_>,
     event_subject: &State<ReactiveSubject>,
     query: TentReferenceQuery<'a>,
     body: Json<UpdateTentBody<'a>>,
@@ -55,22 +58,20 @@ pub async fn update_tent<'a>(
         description? in ..200
     }
 
+    let (campsite, member) = query.campsite_membership(&auth)?;
+    let tent = query.tent()?;
+
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
-                &auth.campsite.id,
-                &auth.tent.bonfire,
-                Some(&auth.tent.key)
+                &campsite.id,
+                &tent.bonfire,
+                Some(&tent.key)
             )
             .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::MANAGE_TENTS))?
     );
-
-    let (actor, profile) =
-        get_profile_from_actor(auth.auth.client, auth.auth.did_document_storage, auth.actor)
-            .await
-            .map_err(|_| XRPCError::Unauthorized)?;
 
     let mut conn = establish_connection().unwrap();
 
@@ -79,16 +80,16 @@ pub async fn update_tent<'a>(
     let updated_tents = diesel::update(crate::schema::cds::tent::table)
         .filter(
             cds::tent::key
-                .eq(query.tent)
-                .and(cds::tent::campsite.eq(query.campsite)),
+                .eq(query.tent_key)
+                .and(cds::tent::campsite.eq(query.campsite_id)),
         )
         .set((
             // All the new settings
-            cds::tent::name.eq(name.clone().unwrap_or(&auth.tent.name)),
-            cds::tent::description.eq(description.clone().unwrap_or(&auth.tent.description)),
+            cds::tent::name.eq(name.clone().unwrap_or(&tent.name)),
+            cds::tent::description.eq(description.clone().unwrap_or(&tent.description)),
             // Mandatory
             cds::tent::updated_at.eq(current_date),
-            cds::tent::updated_by.eq(&actor.did),
+            cds::tent::updated_by.eq(&auth.actor_did),
         ))
         .load::<Tent>(&mut conn)
         .expect("Error updating tent");

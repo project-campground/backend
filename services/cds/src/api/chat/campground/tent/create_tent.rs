@@ -1,10 +1,7 @@
 use campground_lexicon::chat::campground::tent::TentViewBasic;
-use cds_schema::{
-    models::cds::{Bonfire, Tent},
-    schema::cds,
-};
+use cds_schema::models::cds::Tent;
 use chrono::Utc;
-use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl, RunQueryDsl};
+use diesel::RunQueryDsl;
 use rocket::{State, serde::json::Json};
 use serde::Deserialize;
 
@@ -22,11 +19,15 @@ use crate::{
         ws::event_next_tent,
     },
     realtime::data::ReactiveSubject,
-    types::nsid::Nsid,
+    types::{
+        bonfire::{BonfireReferenceQuery, HasBonfireReference},
+        campsite::HasCampsiteReference,
+        nsid::Nsid,
+    },
     validate_length,
     views::tents::tent_view_basic,
     xrpc::{
-        campsite::BonfireInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
@@ -44,15 +45,11 @@ pub struct CreateTentBody {
     hoist: bool,
 }
 
-#[post(
-    "/xrpc/chat.campground.tent.createTent?<campsite>&<bonfire>",
-    data = "<body>"
-)]
-pub async fn create_tent(
-    auth: BonfireInfo<'_>,
+#[post("/xrpc/chat.campground.tent.createTent?<query..>", data = "<body>")]
+pub async fn create_tent<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    campsite: &str,
-    bonfire: &str,
+    query: BonfireReferenceQuery<'a>,
     body: Json<CreateTentBody>,
 ) -> Result<Json<TentViewBasic>> {
     let CreateTentBody {
@@ -75,19 +72,13 @@ pub async fn create_tent(
         description in ..200
     }
 
+    let (campsite, member) = query.campsite_membership(&auth)?;
+    let bonfire = query.bonfire()?;
+
     let mut conn = establish_connection().unwrap();
 
-    cds::bonfire::table
-        .filter(
-            cds::bonfire::id
-                .eq(bonfire)
-                .and(cds::bonfire::campsite.eq(campsite)),
-        )
-        .first::<Bonfire>(&mut conn)
-        .map_err(handle_select_first_error)?;
-
     if *hoist {
-        ensure_can_hoist(&mut conn, &auth.campsite.id, &auth.bonfire.id)?;
+        ensure_can_hoist(&mut conn, &campsite.id, &bonfire.id)?;
     }
 
     let additional_expected_permissions = if *hoist {
@@ -97,12 +88,12 @@ pub async fn create_tent(
     };
 
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
-                &auth.campsite.id,
-                bonfire,
+                &campsite.id,
+                &bonfire.id,
                 parent.as_deref()
             )
             .has_permissions(
@@ -117,16 +108,16 @@ pub async fn create_tent(
     let tents = &diesel::insert_into(crate::schema::cds::tent::table)
         .values(Tent {
             key: key.clone(),
-            campsite: campsite.to_string(),
-            bonfire: bonfire.to_string(),
+            campsite: campsite.id.clone(),
+            bonfire: bonfire.id.clone(),
             parent: parent.clone(),
             name: name.clone(),
             description: description.clone(),
             r#type: TentType::to_database(r#type.into()).to_string(),
             priority: *position,
-            created_by: auth.actor.did.clone(),
+            created_by: auth.actor_did.clone(),
             created_at: current_date,
-            updated_by: auth.actor.did.clone(),
+            updated_by: auth.actor_did.clone(),
             updated_at: current_date,
             hoist: *hoist,
         })

@@ -1,26 +1,21 @@
 use campground_lexicon::chat::campground::role::{GetRolesOutput, RoleViewBasic};
-use cds_schema::models::cds::Role;
-use diesel::{ExpressionMethods, QueryDsl, RunQueryDsl};
 use rocket::serde::json::Json;
 
 use crate::{
-    database::establish_connection,
-    helpers::api::handle_select_first_error,
+    types::campsite::{CampsiteReferenceQuery, HasCampsiteReference},
     views::roles::role_view_basic,
-    xrpc::{campsite::CampsiteInfoBasic, error::Result},
+    xrpc::{auth::Authorization, error::Result},
 };
 
-#[get("/xrpc/chat.campground.role.getRoles?<campsite>")]
-pub async fn get_roles(
-    _auth: CampsiteInfoBasic<'_>,
-    campsite: &str,
+#[get("/xrpc/chat.campground.role.getRoles?<query..>")]
+pub async fn get_roles<'a>(
+    auth: Authorization<'a>,
+    query: CampsiteReferenceQuery<'a>,
 ) -> Result<Json<GetRolesOutput>> {
-    let mut conn = establish_connection().unwrap();
+    query.campsite_membership(&auth)?;
 
-    let roles = crate::schema::cds::role::table
-        .filter(crate::schema::cds::role::campsite.eq(campsite))
-        .load::<Role>(&mut conn)
-        .map_err(handle_select_first_error)?
+    let roles = query
+        .roles()?
         .iter()
         .map(role_view_basic)
         .collect::<Vec<RoleViewBasic>>();

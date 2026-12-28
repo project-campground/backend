@@ -1,5 +1,8 @@
 use campground_lexicon::chat::campground::permission::PermissionViewEmbedded;
-use cds_schema::{models::cds::Permission, schema::cds::permission};
+use cds_schema::{
+    models::cds::{Campsite, CampsiteMember, Permission},
+    schema::cds::permission,
+};
 use chrono::Utc;
 use diesel::{
     BoolExpressionMethods, Connection, ExpressionMethods, PgExpressionMethods, RunQueryDsl,
@@ -10,14 +13,13 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    api::chat::campground::permission::update_permission::database::fetch_role_priorities,
-    database::{DbConnection, campsites::get_campsite_member, establish_connection},
+    database::DbConnection,
     helpers::{
         api::handle_all_db_errors, permissions::state::INVALID_PERMISSION_FLAG_MASK, ws::event_next,
     },
     realtime::data::{ReactiveSubject, ReactiveSubjectData},
     views::permissions::permission_view_embedded,
-    xrpc::{campsite::OneOfInfo, error::XRPCError},
+    xrpc::error::XRPCError,
 };
 
 #[derive(Deserialize)]
@@ -26,83 +28,9 @@ pub struct UpdatePermissionBody {
     pub permissions: u64,
 }
 
-#[derive(FromForm)]
-pub struct UpdatePermissionsQuery {
-    #[allow(dead_code)]
-    tent_id: Option<String>,
-    #[allow(dead_code)]
-    bonfire_id: Option<String>,
-    actor: Option<String>,
-    role_id: Option<Uuid>,
-}
-
-#[allow(unused_variables)]
-#[post(
-    "/xrpc/chat.campground.permission.updatePermission?<query..>",
-    data = "<body>",
-    rank = 1
-)]
-pub async fn update_permission(
-    auth: OneOfInfo<'_>,
-    query: UpdatePermissionsQuery,
-    event_subject: &State<ReactiveSubject>,
-    body: Json<UpdatePermissionBody>,
-) -> Result<Json<PermissionViewEmbedded>, XRPCError> {
-    let UpdatePermissionBody { permissions } = body.into_inner();
-
-    if has_invalid_flag(&permissions) {
-        return Err(XRPCError::BadRequest(
-            "Unexpected 0b01 to exist as a permission flag value. Only 0b10, 0b11 and 0b00 flag values are permitted".to_string(),
-        ));
-    }
-
-    match (query.role_id, query.actor) {
-        (Some(role_id), None) => {
-            let target_roles = vec![role_id];
-
-            let mut conn = establish_connection().unwrap();
-            conn.transaction(move |conn| {
-                update_permission_in_database(
-                    conn,
-                    event_subject,
-                    auth,
-                    target_roles,
-                    &query.tent_id,
-                    Some(&role_id),
-                    None,
-                    permissions,
-                )
-            })
-        }
-        (None, Some(actor)) => {
-            let target_actor = get_campsite_member(&auth.campsite(), &actor)?;
-            let target_roles = target_actor
-                .roles
-                .iter()
-                .filter_map(|&x| x)
-                .collect::<Vec<Uuid>>();
-
-            let mut conn = establish_connection().unwrap();
-            conn.transaction(move |conn| {
-                update_permission_in_database(
-                    conn,
-                    event_subject,
-                    auth,
-                    target_roles,
-                    &query.tent_id,
-                    None,
-                    Some(&actor),
-                    permissions,
-                )
-            })
-        }
-        _ => Err(XRPCError::BadRequest(
-            "Expected only 'role_id' or 'actor' query parameters, not none or both.".to_string(),
-        )),
-    }
-}
-
-// Hoping this bullshit works as intended and I am not dumb
+/// Makes sure that there isn't 0b01 flag anywhere within 2-bit bit-mask, which is invalid value.
+/// The only valid values are 0b10 (deny), 0b11 (allow), 0b00 (pass)
+/// Hoping this bullshit works as intended and I am not dumb
 pub fn has_invalid_flag(permission: &u64) -> bool {
     let only_last_flag_digit = permission & INVALID_PERMISSION_FLAG_MASK;
     let first_digit_as_inverted_last = !(permission >> 1);
@@ -110,66 +38,39 @@ pub fn has_invalid_flag(permission: &u64) -> bool {
     (only_last_flag_digit & first_digit_as_inverted_last) != 0u64
 }
 
-pub fn get_priority_from_role_list(role_priorities: &Vec<(Uuid, i32)>, roles: Vec<Uuid>) -> i32 {
-    role_priorities
-        .iter()
-        .filter(|x| roles.contains(&x.0))
-        .map(|x| x.1)
-        .min()
-        .unwrap()
-}
-
 pub fn update_permission_in_database<'a>(
     conn: &mut DbConnection,
     event_subject: &State<ReactiveSubject>,
-    auth: OneOfInfo<'a>,
-    target_roles: Vec<Uuid>,
-    tent_id: &Option<String>,
-    role_id: Option<&Uuid>,
-    user_id: Option<&String>,
+    campsite: Campsite,
+    member: CampsiteMember,
+    bonfire_id: &'a str,
+    tent_key: Option<&'a str>,
+    target_actor: Option<&'a str>,
+    target_role: Option<Uuid>,
     permissions: u64,
 ) -> Result<Json<PermissionViewEmbedded>, XRPCError> {
-    let executor_roles = auth
-        .member_roles()
-        .iter()
-        .filter_map(|x| x.clone())
-        .collect::<Vec<_>>();
-    let priorities = fetch_role_priorities(conn, &auth.campsite(), &executor_roles, &target_roles)?;
-    let target_priorities = get_priority_from_role_list(&priorities, target_roles);
-    let executor_priorities = get_priority_from_role_list(&priorities, executor_roles);
-
-    // Smaller priority, the higher in the role list
-    if executor_priorities > target_priorities {
-        return Err(XRPCError::Forbidden(
-            "Cannot update permissions of higher role or of member who has higher roles"
-                .to_string(),
-        ));
-    }
-
-    let bonfire_id = &auth.bonfire_id();
-    let campsite_id = &auth.campsite();
-    let executor = &auth.actor_did();
+    let campsite_id = campsite.id.clone();
 
     let modified_permissions = conn
         .transaction(move |conn| {
             if permissions == 0 {
                 delete_permission(
                     conn,
-                    campsite_id.clone(),
-                    bonfire_id.clone(),
-                    tent_id.clone(),
-                    role_id.cloned(),
-                    user_id.cloned(),
+                    &campsite_id,
+                    bonfire_id,
+                    tent_key.clone(),
+                    target_role.clone(),
+                    target_actor.clone(),
                 )
             } else {
                 create_or_update_permission(
                     conn,
-                    executor.clone(),
-                    campsite_id.clone(),
-                    bonfire_id.clone(),
-                    tent_id.clone(),
-                    role_id.cloned(),
-                    user_id.cloned(),
+                    &member.actor,
+                    &campsite_id,
+                    bonfire_id,
+                    tent_key,
+                    target_role.clone(),
+                    target_actor.clone(),
                     permissions,
                 )
             }
@@ -179,19 +80,19 @@ pub fn update_permission_in_database<'a>(
     let permission = modified_permissions.first().map_or_else(
         || PermissionViewEmbedded {
             permissions: permissions.to_string(),
-            user_id: user_id.cloned(),
-            role_id: role_id.cloned(),
+            user_id: target_actor.map(str::to_owned),
+            role_id: target_role.clone(),
         },
         |permission| permission_view_embedded(permission),
     );
 
     event_next(event_subject, "PermissionUpdated", &permission, |binary| {
         ReactiveSubjectData::CampsitePermissionUpdated {
-            campsite_id: campsite_id.clone(),
-            bonfire_id: bonfire_id.clone(),
-            tent_id: tent_id.clone(),
-            user_id: user_id.cloned(),
-            role_id: role_id.cloned(),
+            campsite_id: campsite.id.clone(),
+            bonfire_id: bonfire_id.to_string(),
+            tent_id: tent_key.map(str::to_owned),
+            user_id: target_actor.map(str::to_owned),
+            role_id: target_role.clone(),
             binary,
         }
     });
@@ -199,13 +100,13 @@ pub fn update_permission_in_database<'a>(
     Ok(Json(permission))
 }
 
-pub fn delete_permission(
+pub fn delete_permission<'a>(
     conn: &mut DbConnection,
-    campsite_id: String,
-    bonfire_id: String,
-    tent_id: Option<String>,
+    campsite_id: &'a str,
+    bonfire_id: &'a str,
+    tent_id: Option<&'a str>,
     role_id: Option<Uuid>,
-    user_id: Option<String>,
+    actor: Option<&'a str>,
 ) -> Result<Vec<Permission>, diesel::result::Error> {
     diesel::delete(permission::table)
         .filter(
@@ -214,21 +115,21 @@ pub fn delete_permission(
                     .eq(bonfire_id)
                     .and(permission::tent.is_not_distinct_from(tent_id))
                     .and(permission::role.is_not_distinct_from(role_id))
-                    .and(permission::actor.is_not_distinct_from(user_id)),
+                    .and(permission::actor.is_not_distinct_from(actor)),
             ),
         )
         .returning(permission::all_columns)
         .load::<Permission>(conn)
 }
 
-pub fn create_or_update_permission(
+pub fn create_or_update_permission<'a>(
     conn: &mut DbConnection,
-    created_by: String,
-    campsite_id: String,
-    bonfire_id: String,
-    tent_id: Option<String>,
+    created_by: &'a str,
+    campsite_id: &'a str,
+    bonfire_id: &'a str,
+    tent_id: Option<&'a str>,
     role_id: Option<Uuid>,
-    user_id: Option<String>,
+    actor: Option<&'a str>,
     permissions: u64,
 ) -> Result<Vec<Permission>, diesel::result::Error> {
     let current_date = Utc::now().naive_utc();
@@ -236,26 +137,27 @@ pub fn create_or_update_permission(
     diesel::insert_into(permission::table)
         .values(Permission {
             id: uuid::Uuid::new_v4(),
-            campsite: campsite_id,
+            campsite: campsite_id.to_string(),
             role: role_id,
-            actor: user_id,
-            tent: tent_id,
-            bonfire: bonfire_id,
+            actor: actor.map(str::to_string),
+            tent: tent_id.map(str::to_string),
+            bonfire: bonfire_id.to_string(),
             permissions: permissions as i64,
-            created_by: created_by.clone(),
+            created_by: created_by.to_string(),
             created_at: current_date,
-            updated_by: created_by.clone(),
+            updated_by: created_by.to_string(),
             updated_at: current_date,
         })
         .on_conflict(on_constraint("permission_unique_keys"))
         .do_update()
         .set((
             permission::permissions.eq(permissions as i64),
-            permission::updated_by.eq(created_by.clone()),
+            permission::updated_by.eq(created_by),
             permission::updated_at.eq(current_date),
         ))
         .returning(permission::all_columns)
         .load::<Permission>(conn)
 }
 
-pub mod database;
+pub mod role;
+pub mod user;

@@ -23,5 +23,3 @@ mod profile;
 mod repo;
 mod role;
 mod tent;
-
-mod query;

@@ -1,17 +1,16 @@
 use campground_lexicon::chat::campground::role::RoleViewBasic;
 use cds_schema::{
-    models::cds::{CampsiteMember, Role},
+    models::cds::CampsiteMember,
     schema::cds::{campsite_member, permission, role},
 };
-use diesel::{Connection, ExpressionMethods, PgArrayExpressionMethods, QueryDsl, RunQueryDsl};
+use diesel::{Connection, ExpressionMethods, PgArrayExpressionMethods, RunQueryDsl};
 use rocket::{State, serde::json::Json};
 
 use crate::{
-    api::chat::campground::query::RoleReferenceQuery,
     database::establish_connection,
     expect_permission,
     helpers::{
-        api::{handle_all_db_errors, handle_select_first_error},
+        api::handle_all_db_errors,
         permissions::{
             PermissionFlag,
             check::{PermissionCheck, PermissionCheckTestable},
@@ -19,33 +18,27 @@ use crate::{
         ws::event_next_campsite,
     },
     realtime::data::ReactiveSubject,
+    types::{
+        campsite::HasCampsiteReference,
+        role::{HasRoleReference, RoleReferenceQuery},
+    },
     views::roles::{CampsiteRoleFlag, ensure_no_higher_role, role_view_basic},
     xrpc::{
-        campsite::CampsiteInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
 
 #[post("/xrpc/chat.campground.role.deleteRole?<query..>")]
 pub async fn delete_role<'a>(
-    auth: CampsiteInfo<'a>,
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
     query: RoleReferenceQuery<'a>,
 ) -> Result<Json<RoleViewBasic>> {
     let mut conn = establish_connection().unwrap();
 
-    // Make sure the role exists
-    let all_roles = role::table
-        .filter(role::campsite.eq(query.campsite))
-        .load::<Role>(&mut conn)
-        .map_err(handle_select_first_error)?;
-
-    let given_role = all_roles.iter().find(|x| x.id == query.role);
-    if given_role.is_none() {
-        return Err(XRPCError::NotFound);
-    }
-
-    let given_role = given_role.unwrap();
+    let (campsite, member) = query.campsite_membership(&auth)?;
+    let (given_role, all_roles) = query.all_roles_and_selected()?;
 
     if given_role.flags & CampsiteRoleFlag::DEFAULT_ROLE != 0 {
         return Err(XRPCError::Forbidden(
@@ -54,15 +47,15 @@ pub async fn delete_role<'a>(
     }
 
     ensure_no_higher_role(
-        auth.actor.did == auth.campsite.owner,
+        auth.actor_did == campsite.owner,
         &mut all_roles.clone(),
         given_role.priority,
-        auth.member.roles.clone(),
+        &member.roles,
     )?;
 
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| permission
                 .fetch_roles()
                 .has_permissions(PermissionFlag::MANAGE_ROLES))?
@@ -85,8 +78,8 @@ pub async fn delete_role<'a>(
     })
     .map_err(handle_all_db_errors)?;
 
-    let view = role_view_basic(given_role);
-    event_next_campsite(event_subject, &auth.campsite.id, 0, "RoleDeleted", &view);
+    let view = role_view_basic(&given_role);
+    event_next_campsite(event_subject, &campsite.id, 0, "RoleDeleted", &view);
 
     return Ok(Json(view));
 }

@@ -1,4 +1,5 @@
 use campground_lexicon::chat::campground::tent::TentViewBasic;
+use cds_schema::models::cds::CampsiteMember;
 use cds_schema::{models::cds::Tent, schema::cds};
 use chrono::Utc;
 use diesel::{BoolExpressionMethods, Connection, ExpressionMethods, RunQueryDsl};
@@ -11,40 +12,35 @@ use crate::{
     make_room_for_items,
     realtime::data::ReactiveSubject,
     views::tents::tent_view_basic,
-    xrpc::{
-        campsite::TentInfo,
-        error::{Result, XRPCError},
-    },
+    xrpc::error::{Result, XRPCError},
 };
 
 pub fn handle_moved_tents(
-    auth: &TentInfo<'_>,
+    tent: &Tent,
     event_subject: &State<ReactiveSubject>,
-    result: (Vec<Tent>, Vec<(String, i32)>),
 ) -> Result<Json<TentViewBasic>, XRPCError> {
-    let tent = result.0.first().unwrap();
-
     let view = tent_view_basic(tent);
-    event_next_tent(event_subject, &auth.tent, false, "TentMoved", &view);
+    event_next_tent(event_subject, &tent, false, "TentMoved", &view);
 
     Ok(Json(view))
 }
 
 pub fn set_tent_pos_unchecked<'a>(
     conn: &mut DbConnection,
-    auth: &TentInfo<'_>,
+    tent: &Tent,
+    member: &CampsiteMember,
     bonfire_id: &'a str,
     parent: Option<&'a str>,
     position: i32,
 ) -> Result<(Vec<Tent>, Vec<(String, i32)>), XRPCError> {
     conn.transaction(|conn| {
-        let also_moved = make_room_for_tent(conn, &auth.tent.bonfire, parent, position)?;
+        let also_moved = make_room_for_tent(conn, &tent.bonfire, parent, position)?;
 
         let current_date = Utc::now().naive_utc();
 
         Ok((
             diesel::update(crate::schema::cds::tent::table)
-                .filter(cds::tent::key.eq(&auth.tent.key))
+                .filter(cds::tent::key.eq(&tent.key))
                 .set((
                     // All the new settings
                     cds::tent::priority.eq(position),
@@ -52,7 +48,7 @@ pub fn set_tent_pos_unchecked<'a>(
                     cds::tent::bonfire.eq(bonfire_id),
                     // Mandatory
                     cds::tent::updated_at.eq(current_date),
-                    cds::tent::updated_by.eq(&auth.actor.did),
+                    cds::tent::updated_by.eq(&member.actor),
                 ))
                 .load::<Tent>(conn)?,
             also_moved,

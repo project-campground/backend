@@ -1,19 +1,24 @@
-#![
-    allow(dead_code)
-]
+#![allow(dead_code)]
 
-use atproto_identity::{key::identify_key, plc, resolve::resolve_subject, storage::DidDocumentStorage, storage_lru::LruDidDocumentStorage, web};
-use base64::{engine::general_purpose, Engine};
+use atproto_identity::{
+    key::identify_key, plc, resolve::resolve_subject, storage::DidDocumentStorage,
+    storage_lru::LruDidDocumentStorage, web,
+};
+use base64::{Engine, engine::general_purpose};
+use cds_schema::models::cds::{Actor, Profile};
 use reqwest::Client;
 
-use rocket::request::{FromRequest, Outcome, Request};
-use atproto_oauth::jwt::{Claims, Header};
 use anyhow::Result;
-use rocket::http::Status;
-use thiserror::Error;
+use atproto_oauth::jwt::{Claims, Header};
 use rocket::State;
+use rocket::http::Status;
+use rocket::request::{FromRequest, Outcome, Request};
+use thiserror::Error;
 
 use crate::DNS_RESOLVER;
+use crate::database::actors::get_actor;
+use crate::database::profiles::get_profile_and_actor_from_db;
+use crate::xrpc::error::XRPCError;
 
 const BEARER: &str = "Bearer ";
 
@@ -29,9 +34,18 @@ pub struct Authorization<'a> {
     pub did_document_storage: &'a State<LruDidDocumentStorage>,
 }
 
+impl<'a> Authorization<'a> {
+    pub async fn actor(&self) -> Result<Actor, XRPCError> {
+        get_actor(self.client, self.did_document_storage, &self.actor_did).await
+    }
+    pub fn profile(&self) -> Result<(Actor, Option<Profile>), XRPCError> {
+        Ok(get_profile_and_actor_from_db(&self.actor_did)?)
+    }
+}
+
 /// JWT authorization extractor that validates tokens against cached DID documents.
 /// Does not trigger an unauthorized error on failure.
-/// 
+///
 /// Contains JWT header, validated claims, original token, and validation status.
 pub enum OptionalAuthorization<'a> {
     Unauthorized,
@@ -39,43 +53,51 @@ pub enum OptionalAuthorization<'a> {
 }
 
 #[rocket::async_trait]
-impl<'r, 'a> FromRequest<'r> for OptionalAuthorization<'a> where 'r: 'a {
+impl<'r, 'a> FromRequest<'r> for OptionalAuthorization<'a>
+where
+    'r: 'a,
+{
     type Error = AuthError;
 
     async fn from_request(req: &'r Request<'_>) -> Outcome<Self, Self::Error> {
         match req.guard::<Authorization>().await {
-            Outcome::Success(value) =>
-                Outcome::Success(OptionalAuthorization::Authorized(value)),
-            Outcome::Forward(value) =>
-                Outcome::Forward(value),
-            Outcome::Error(_value) =>
-                Outcome::Success(OptionalAuthorization::Unauthorized),
+            Outcome::Success(value) => Outcome::Success(OptionalAuthorization::Authorized(value)),
+            Outcome::Forward(value) => Outcome::Forward(value),
+            Outcome::Error(_value) => Outcome::Success(OptionalAuthorization::Unauthorized),
         }
     }
 }
 
 #[rocket::async_trait]
-impl<'r, 'a> FromRequest<'r> for Authorization<'a> where 'r: 'a {
+impl<'r, 'a> FromRequest<'r> for Authorization<'a>
+where
+    'r: 'a,
+{
     type Error = AuthError;
 
     async fn from_request(req: &'r Request<'_>) -> Outcome<Self, Self::Error> {
         let auth_header = match req.headers().get_one("Authorization") {
             Some(header) => header,
-            None => return Outcome::Error((Status::Unauthorized, AuthError::AuthRequired))
+            None => return Outcome::Error((Status::Unauthorized, AuthError::AuthRequired)),
         };
         let token = match auth_header.strip_prefix(BEARER) {
             Some(token) => token.to_string(),
-            None => return Outcome::Error((Status::Unauthorized, AuthError::AuthRequired))
+            None => return Outcome::Error((Status::Unauthorized, AuthError::AuthRequired)),
         };
 
         let http_client = req.guard::<&State<Client>>().await.unwrap();
         let did_document_storage = req.guard::<&State<LruDidDocumentStorage>>().await.unwrap();
 
         match validate_jwt(&token, &did_document_storage, &*http_client).await {
-            Ok((header, claims)) => {
-                Outcome::Success(Authorization { client: http_client, did_document_storage, header, claims: claims.clone(), token, actor_did: claims.jose.issuer.unwrap() })
-            },
-            Err(_e) => Outcome::Error((Status::Unauthorized, AuthError::AuthRequired))
+            Ok((header, claims)) => Outcome::Success(Authorization {
+                client: http_client,
+                did_document_storage: &did_document_storage,
+                header,
+                claims: claims.clone(),
+                token,
+                actor_did: claims.jose.issuer.unwrap(),
+            }),
+            Err(_e) => Outcome::Error((Status::Unauthorized, AuthError::AuthRequired)),
         }
     }
 }
@@ -83,7 +105,7 @@ impl<'r, 'a> FromRequest<'r> for Authorization<'a> where 'r: 'a {
 pub async fn validate_jwt(
     token: &str,
     storage: &State<LruDidDocumentStorage>,
-    http_client: &Client
+    http_client: &Client,
 ) -> Result<(Header, Claims)> {
     // Split and decode JWT
     let parts: Vec<&str> = token.split('.').collect();
@@ -97,8 +119,8 @@ pub async fn validate_jwt(
         .decode(encoded_claims)
         .map_err(|_| AuthError::InvalidClaims)?;
 
-    let claims: Claims = serde_json::from_slice(&claims_bytes)
-        .map_err(|_| AuthError::InvalidClaims)?;
+    let claims: Claims =
+        serde_json::from_slice(&claims_bytes).map_err(|_| AuthError::InvalidClaims)?;
 
     // Get issuer from claims
     let iss = claims
@@ -114,13 +136,8 @@ pub async fn validate_jwt(
     if did_document.is_none() {
         let did = resolve_subject(http_client, &DNS_RESOLVER, iss).await?;
         let document = match *did.split(":").collect::<Vec<&str>>().get(1).unwrap() {
-            "plc" => {
-                plc::query(http_client, "plc.directory", &did).await?
-            },
-            "web" => {
-                web::query(http_client, &did).await?
-            },
-            // TODO: Once Eurosky gets its own PLC, we could perhaps have unofficial method for Eurosky's PLCs?
+            "plc" => plc::query(http_client, "plc.directory", &did).await?,
+            "web" => web::query(http_client, &did).await?,
             _ => return Err(AuthError::InvalidDIDMethod(did).into()),
         };
         did_document = Some(document);
@@ -158,7 +175,7 @@ pub async fn validate_jwt(
             }
         }
     }
-    
+
     Err(AuthError::AuthRequired.into())
 }
 
@@ -183,4 +200,3 @@ pub enum AuthError {
     // #[error("Account was deactivated")]
     // AccountDeactivated,
 }
-

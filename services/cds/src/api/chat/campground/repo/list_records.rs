@@ -9,7 +9,6 @@ use diesel::{
     sql_types::Bool,
 };
 use rocket::serde::json::Json;
-use uuid::Uuid;
 
 use crate::{
     database::establish_connection,
@@ -21,8 +20,9 @@ use crate::{
             check::{PermissionCheck, PermissionCheckTestable, scoped_permission},
         },
     },
+    types::{campsite::HasCampsiteReference, tent::HasTentReference},
     views::records::record_view_basic,
-    xrpc::{campsite::TentInfo, error::Result},
+    xrpc::{auth::Authorization, error::Result},
 };
 
 #[derive(FromForm)]
@@ -35,57 +35,70 @@ pub struct ListRecordsQuery<'a> {
     #[field(default = vec![], validate = len(..=100).or_else(msg!("Expected the amount of keys to be between 0 and 100")))]
     pub keys: Vec<&'a str>,
 
-    pub tent_id: Uuid,
+    #[field(name = "tent", validate = len(3..=32).or_else(msg!("Tent keys can only be strings length of 3 to 48 symbols")))]
+    pub tent_key: &'a str,
+    #[field(name = "campsite")]
+    pub campsite_id: &'a str,
+
     #[field(default = 50, validate = range(1..=100).or_else(msg!("Expected the limit to be between (and including) 1 and 100")))]
     pub limit: i64,
     #[field(default = 0, validate = range(0..).or_else(msg!("Expected offset to be non-negative")))]
     pub offset: i64,
 }
+impl<'a> HasCampsiteReference<'a> for ListRecordsQuery<'a> {
+    fn campsite_id(&self) -> &'a str {
+        self.campsite_id
+    }
+}
+impl<'a> HasTentReference<'a> for ListRecordsQuery<'a> {
+    fn tent_key(&self) -> &'a str {
+        self.tent_key
+    }
+}
 
 #[get("/xrpc/chat.campground.repo.listRecords?<query..>")]
 pub async fn list_records<'a>(
-    auth: TentInfo<'_>,
+    auth: Authorization<'a>,
     query: ListRecordsQuery<'a>,
 ) -> Result<Json<Vec<RecordViewBasic>>> {
+    let (campsite, member) = query.campsite_membership(&auth)?;
+    let tent = query.tent()?;
+
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
-                &auth.campsite.id,
-                &auth.tent.bonfire,
-                Some(&auth.tent.key)
+                &campsite.id,
+                &tent.bonfire,
+                Some(&tent.key)
             )
             .has_permissions(PermissionFlag::VIEW_TENT))?
     );
-
-    let ListRecordsQuery {
-        collections,
-        keys,
-        tent_id,
-        limit,
-        offset,
-    } = query;
 
     let mut conn = establish_connection().unwrap();
 
     let records = tent_record::table
         .order_by(tent_record::created_at.desc())
-        .limit(limit)
-        .offset(offset)
+        .limit(query.limit)
+        .offset(query.offset)
         .filter(
             tent_record::tent
-                .eq(auth.tent.key)
+                .eq(&tent.key)
+                .and(tent_record::campsite.eq(&campsite.id))
                 .and(
-                    keys.is_empty()
-                        .as_sql::<Bool>()
-                        .or(tent_record::key.eq_any(keys)),
-                )
-                .and(
-                    collections
+                    query
+                        .keys
                         .is_empty()
                         .as_sql::<Bool>()
-                        .or(tent_record::collection.eq_any(collections)),
+                        .or(tent_record::key.eq_any(query.keys)),
+                )
+                .and(
+                    query
+                        .collections
+                        .is_empty()
+                        .as_sql::<Bool>()
+                        .or(tent_record::collection.eq_any(query.collections)),
                 ),
         )
         .left_join(actor::table.on(tent_record::created_by.eq(actor::did)))

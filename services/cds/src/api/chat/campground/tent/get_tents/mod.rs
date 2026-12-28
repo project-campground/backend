@@ -12,7 +12,6 @@ use rocket::serde::json::Json;
 use uuid::Uuid;
 
 use crate::{
-    api::chat::campground::query::BonfireReferenceQuery,
     database::{DbConnection, establish_connection},
     get_allowed_or_inherited,
     helpers::{
@@ -21,27 +20,32 @@ use crate::{
         permissions::{PermissionFlag, state::PermissionState},
         tent::{DatabaseType, TentType},
     },
+    types::{
+        bonfire::{BonfireReferenceQuery, HasBonfireReference},
+        campsite::HasCampsiteReference,
+    },
     util::iter::AggregatePermissions,
     views::permissions::permission_view_embedded,
     xrpc::{
-        campsite::BonfireInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
 
 #[get("/xrpc/chat.campground.tent.getTents?<query..>")]
 pub async fn get_tents<'a>(
-    auth: BonfireInfo<'_>,
+    auth: Authorization<'a>,
     query: BonfireReferenceQuery<'a>,
 ) -> Result<Json<Vec<TentViewInList>>> {
-    if auth.campsite.owner == auth.actor.did {
-        return unchecked::get_tents(&auth.bonfire.campsite, query.bonfire).await;
+    let (campsite, member) = query.campsite_membership(&auth)?;
+
+    if campsite.owner == auth.actor_did {
+        return unchecked::get_tents(&campsite.id, query.bonfire_id).await;
     }
 
     let mut conn = establish_connection().unwrap();
 
-    let member_roles = &auth
-        .member
+    let member_roles = &member
         .roles
         .iter()
         .filter_map(|&x| x)
@@ -51,18 +55,19 @@ pub async fn get_tents<'a>(
 
     let permissions = permission::table
         .filter(
-            permission::bonfire.eq(query.bonfire).and(
+            permission::bonfire.eq(query.bonfire_id).and(
                 permission::role
                     .eq_any(member_roles)
-                    .or(permission::actor.eq(&auth.actor.did)),
+                    .or(permission::actor.eq(&auth.actor_did)),
             ),
         )
         .load::<Permission>(&mut conn)
         .map_err(handle_all_db_errors)?;
 
+    let bonfire = query.bonfire()?;
     let can_view_bonfire = has_perms_to_view_bonfire(member_has_role_perms, &permissions.iter())?;
 
-    if !(auth.bonfire.home || can_view_bonfire) {
+    if !(bonfire.home || can_view_bonfire) {
         return Err(XRPCError::Forbidden(
             "No given permission to do that".to_string(),
         ));
@@ -100,8 +105,8 @@ pub async fn get_tents<'a>(
         .filter(
             // Scoping
             tent::campsite
-                .eq(&auth.bonfire.campsite)
-                .and(tent::bonfire.eq(query.bonfire))
+                .eq(&bonfire.campsite)
+                .and(tent::bonfire.eq(&bonfire.id))
                 .and(get_allowed_or_inherited!(
                     id: tent::key,
                     allowed: &allowed_tents,

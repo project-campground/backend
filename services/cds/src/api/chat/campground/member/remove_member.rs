@@ -1,17 +1,15 @@
-use atproto_identity::storage_lru::LruDidDocumentStorage;
 use campground_lexicon::chat::campground::member::CampsiteLeftOutput;
 use cds_schema::{
     models::cds::{Actor, CampsiteMember, Profile, Role},
-    schema::cds::{self, campsite_member, profile, role},
+    schema::cds::{self, actor, campsite_member, profile},
 };
 use diesel::{BoolExpressionMethods, ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
 use diesel::{Connection, pg::expression::dsl::array_remove};
-use reqwest::Client;
 use rocket::State;
 use uuid::Uuid;
 
 use crate::{
-    database::{DbConnection, establish_connection, profiles::get_profile_from_actor},
+    database::{DbConnection, establish_connection},
     expect_permission,
     helpers::{
         api::{handle_all_db_errors, handle_select_first_error},
@@ -22,72 +20,74 @@ use crate::{
         ws::{event_next, event_next_campsite},
     },
     realtime::data::{ReactiveSubject, ReactiveSubjectData},
+    types::{
+        campsite::{CampsiteReferenceQuery, HasCampsiteReference},
+        member::MemberReferenceQuery,
+    },
     views::members::member_view_basic,
     xrpc::{
-        campsite::CampsiteInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
 
-#[post("/xrpc/chat.campground.member.removeMember?<campsite>&<actor>")]
-pub async fn remove_member(
-    auth: CampsiteInfo<'_>,
+#[post("/xrpc/chat.campground.member.removeMember?<query..>")]
+pub async fn remove_member<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    client: &State<Client>,
-    did_document_storage: &State<LruDidDocumentStorage>,
-    campsite: &str,
-    actor: &str,
+    query: MemberReferenceQuery<'a>,
 ) -> Result<()> {
-    if actor == "" || actor == auth.actor.did {
-        return remove_self(auth, event_subject, client, did_document_storage, campsite).await;
+    if query.actor == "" || query.actor == auth.actor_did {
+        return remove_self(
+            auth,
+            event_subject,
+            CampsiteReferenceQuery {
+                campsite_id: query.campsite_id,
+            },
+        )
+        .await;
     }
 
+    let (campsite, member) = query.campsite_membership(&auth)?;
+
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| permission
                 .fetch_roles()
                 .has_permissions(PermissionFlag::KICK_MEMBERS))?
     );
 
+    let all_roles = query.roles()?;
+
     let mut conn = establish_connection().unwrap();
 
-    // Make sure the role exists
-    let all_roles = role::table
-        .filter(role::campsite.eq(campsite))
-        .load::<Role>(&mut conn)
-        .map_err(handle_select_first_error)?;
-
-    let target = campsite_member::table
+    let (target_member, target_actor, target_profile) = campsite_member::table
         .filter(
             campsite_member::campsite
-                .eq(campsite)
-                .and(campsite_member::actor.eq(&auth.actor.did)),
+                .eq(&campsite.id)
+                .and(campsite_member::actor.eq(&auth.actor_did)),
         )
-        .inner_join(
-            crate::schema::cds::actor::table
-                .on(crate::schema::cds::actor::did.eq(campsite_member::actor)),
-        )
+        .inner_join(actor::table.on(actor::did.eq(campsite_member::actor)))
         .left_join(profile::table.on(profile::actor.eq(campsite_member::actor)))
         .first::<(CampsiteMember, Actor, Option<Profile>)>(&mut conn)
         .map_err(handle_select_first_error)?;
 
     ensure_user_isnt_higher(
-        auth.campsite.owner == auth.actor.did,
+        campsite.owner == auth.actor_did,
         &mut all_roles.clone(),
-        &target.0.roles,
-        auth.member.roles.clone(),
+        &target_member.roles,
+        member.roles.clone(),
     )?;
 
     conn.transaction(|conn| {
         remove_campsite_member(
             conn,
             event_subject,
-            campsite,
-            &target.0,
-            target.2.as_ref(),
-            &target.1,
-            actor,
+            &campsite.id,
+            &target_member,
+            target_profile.as_ref(),
+            &target_actor,
         )
     })
     .map_err(handle_all_db_errors)?;
@@ -95,23 +95,21 @@ pub async fn remove_member(
     Ok(())
 }
 
-#[post("/xrpc/chat.campground.member.removeMember?<campsite>")]
-pub async fn remove_self(
-    auth: CampsiteInfo<'_>,
+#[post("/xrpc/chat.campground.member.removeMember?<query..>")]
+pub async fn remove_self<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    client: &State<Client>,
-    did_document_storage: &State<LruDidDocumentStorage>,
-    campsite: &str,
+    query: CampsiteReferenceQuery<'a>,
 ) -> Result<()> {
-    let (actor, profile) = get_profile_from_actor(client, did_document_storage, auth.actor)
-        .await
-        .map_err(|_| XRPCError::Unauthorized)?;
+    let (campsite, member) = query.campsite_membership(&auth)?;
 
-    if auth.campsite.owner == actor.did {
+    if campsite.owner == auth.actor_did {
         return Err(XRPCError::Forbidden(
             "Owner cannot leave the server without deleting it".to_string(),
         ));
     }
+
+    let (actor, profile) = auth.profile()?;
 
     let mut conn = establish_connection().unwrap();
 
@@ -119,14 +117,12 @@ pub async fn remove_self(
         remove_campsite_member(
             conn,
             event_subject,
-            campsite,
-            &auth.member,
+            &campsite.id,
+            &member,
             profile.as_ref(),
             &actor,
-            &actor.did,
         )
-    })
-    .map_err(handle_all_db_errors)?;
+    })?;
 
     Ok(())
 }
@@ -138,24 +134,23 @@ pub fn remove_campsite_member(
     target_member: &CampsiteMember,
     target_profile: Option<&Profile>,
     target_actor: &Actor,
-    actor: &str,
 ) -> Result<(), diesel::result::Error> {
     diesel::delete(campsite_member::table)
         .filter(
             campsite_member::campsite
                 .eq(campsite_id)
-                .and(campsite_member::actor.eq(actor)),
+                .and(campsite_member::actor.eq(&target_actor.did)),
         )
         .execute(conn)?;
 
     diesel::update(cds::actor::table)
-        .filter(cds::actor::did.eq(actor))
+        .filter(cds::actor::did.eq(&target_actor.did))
         .set(cds::actor::campsites.eq(array_remove(cds::actor::campsites, campsite_id)))
         .execute(conn)?;
 
     diesel::update(cds::campsite::table)
         .filter(cds::campsite::id.eq(campsite_id))
-        .set(cds::campsite::members.eq(array_remove(cds::campsite::members, actor)))
+        .set(cds::campsite::members.eq(array_remove(cds::campsite::members, &target_actor.did)))
         .execute(conn)?;
 
     event_next_campsite(
@@ -173,7 +168,7 @@ pub fn remove_campsite_member(
         },
         |binary| ReactiveSubjectData::CampsiteRemoved {
             campsite_id: campsite_id.to_string(),
-            to_actor: actor.to_string(),
+            to_actor: target_member.actor.clone(),
             binary,
         },
     );

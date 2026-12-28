@@ -6,8 +6,7 @@ use diesel::RunQueryDsl;
 use rocket::{State, serde::json::Json};
 
 use crate::{
-    api::chat::campground::repo::get_record::GetRecordsQuery,
-    database::{campsites::get_full_campsite_member, establish_connection},
+    database::establish_connection,
     expect_permission,
     helpers::{
         api::handle_select_first_error,
@@ -18,32 +17,32 @@ use crate::{
         ws::event_next_tent,
     },
     realtime::data::ReactiveSubject,
+    types::{
+        campsite::HasCampsiteReference, record::TentRecordReferenceQuery, tent::HasTentReference,
+    },
     views::records::record_view_detailed,
-    xrpc::{campsite::TentInfo, error::Result},
+    xrpc::{auth::Authorization, error::Result},
 };
 
 #[post("/xrpc/chat.campground.repo.createRecord?<query..>", data = "<body>")]
 pub async fn create_record<'a>(
-    auth: TentInfo<'_>,
+    auth: Authorization<'_>,
     event_subject: &State<ReactiveSubject>,
-    query: GetRecordsQuery<'a>,
+    query: TentRecordReferenceQuery<'a>,
     body: Json<serde_json::Value>,
 ) -> Result<Json<RecordViewDetailed>> {
-    let GetRecordsQuery {
-        collection,
-        key,
-        tent_id,
-    } = query;
     let value = body.into_inner();
+    let (campsite, member) = query.campsite_membership(&auth)?;
+    let tent = query.tent()?;
 
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| scoped_permission(
                 permission.fetch_roles(),
-                &auth.campsite.id,
-                &auth.tent.bonfire,
-                Some(&auth.tent.key)
+                &campsite.id,
+                &tent.bonfire,
+                Some(&tent.key)
             )
             .has_permissions(PermissionFlag::VIEW_TENT | PermissionFlag::CREATE_RECORDS))?
     );
@@ -52,11 +51,11 @@ pub async fn create_record<'a>(
 
     let record = diesel::insert_into(tent_record::table)
         .values(TentRecord {
-            tent: auth.tent.key.clone(),
-            campsite: auth.campsite.id.clone(),
-            key: key.to_string(),
-            collection: collection.to_string(),
-            created_by: auth.actor.did.clone(),
+            tent: tent.key.clone(),
+            campsite: campsite.id.clone(),
+            key: query.record_key.to_string(),
+            collection: query.collection.to_string(),
+            created_by: auth.actor_did.clone(),
             created_at: Utc::now().naive_utc(),
             updated_at: None,
             value,
@@ -65,17 +64,17 @@ pub async fn create_record<'a>(
         .get_result::<TentRecord>(&mut conn)
         .map_err(handle_select_first_error)?;
 
-    let (member, profile) = get_full_campsite_member(&auth.tent.campsite, &auth.actor.did)?;
+    let (actor, profile) = auth.profile()?;
 
     let record = record_view_detailed(
-        &auth.tent,
+        &tent,
         &record,
-        Some(&auth.actor),
+        Some(&actor),
         profile.as_ref(),
         Some(&member),
     );
 
-    event_next_tent(event_subject, &auth.tent, false, "RecordCreated", &record);
+    event_next_tent(event_subject, &tent, false, "RecordCreated", &record);
 
     return Ok(Json(record));
 }

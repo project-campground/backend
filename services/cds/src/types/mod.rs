@@ -1,1 +1,9 @@
+pub mod base;
+pub mod bonfire;
+pub mod campsite;
+pub mod invite;
+pub mod member;
 pub mod nsid;
+pub mod record;
+pub mod role;
+pub mod tent;

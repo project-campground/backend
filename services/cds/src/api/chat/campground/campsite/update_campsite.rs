@@ -17,11 +17,12 @@ use crate::{
         ws::event_next_campsite_global,
     },
     realtime::data::ReactiveSubject,
+    types::campsite::{CampsiteReferenceQuery, HasCampsiteReference},
     util::params::{AsParamValue, ensure_valid_modified_uri},
     validate_length,
     views::campsites::campsite_view_basic,
     xrpc::{
-        campsite::CampsiteInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
@@ -38,14 +39,14 @@ pub struct UpdateCampsiteBody<'a> {
 }
 
 #[post(
-    "/xrpc/chat.campground.campsite.updateCampsite?<campsite>",
+    "/xrpc/chat.campground.campsite.updateCampsite?<query..>",
     data = "<body>"
 )]
-pub async fn update_campsite(
-    auth: CampsiteInfo<'_>,
+pub async fn update_campsite<'a>(
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
-    campsite: &str,
-    body: Json<UpdateCampsiteBody<'_>>,
+    query: CampsiteReferenceQuery<'a>,
+    body: Json<UpdateCampsiteBody<'a>>,
 ) -> Result<Json<CampsiteViewBasic>> {
     let UpdateCampsiteBody {
         name,
@@ -83,9 +84,11 @@ pub async fn update_campsite(
     let banner_uri =
         &ensure_valid_modified_uri(banner_uri).map_err(|x| XRPCError::BadRequest(x.to_string()))?;
 
+    let (campsite, member) = query.campsite_membership(&auth)?;
+
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| permission
                 .fetch_roles()
                 .has_permissions(PermissionFlag::MANAGE_CAMPSITE))?
@@ -96,22 +99,21 @@ pub async fn update_campsite(
     let current_date = Utc::now().naive_utc();
 
     let campsite = diesel::update(cds::campsite::table)
-        .filter(cds::campsite::id.eq(campsite))
+        .filter(cds::campsite::id.eq(&campsite.id))
         .set((
-            cds::campsite::name.eq(name.unwrap_or(auth.campsite.name.as_str())),
-            cds::campsite::description
-                .eq(description.unwrap_or(auth.campsite.description.as_str())),
-            cds::campsite::tags.eq(tags.clone().unwrap_or(auth.campsite.tags)),
+            cds::campsite::name.eq(name.unwrap_or(campsite.name.as_str())),
+            cds::campsite::description.eq(description.unwrap_or(campsite.description.as_str())),
+            cds::campsite::tags.eq(tags.clone().unwrap_or(campsite.tags)),
             cds::campsite::vanity_url.eq(vanity_url
                 .clone()
-                .with_fallback(auth.campsite.vanity_url.as_deref())),
+                .with_fallback(campsite.vanity_url.as_deref())),
             cds::campsite::avatar.eq(avatar_uri
                 .clone()
-                .with_fallback(auth.campsite.avatar.as_ref().map(|x| x.as_str()))),
+                .with_fallback(campsite.avatar.as_ref().map(|x| x.as_str()))),
             cds::campsite::banner.eq(banner_uri
                 .clone()
-                .with_fallback(auth.campsite.banner.as_ref().map(|x| x.as_str()))),
-            cds::campsite::updated_by.eq(&auth.actor.did),
+                .with_fallback(campsite.banner.as_ref().map(|x| x.as_str()))),
+            cds::campsite::updated_by.eq(&auth.actor_did),
             cds::campsite::updated_at.eq(current_date),
         ))
         .get_result::<Campsite>(&mut conn)
@@ -121,7 +123,7 @@ pub async fn update_campsite(
 
     event_next_campsite_global(
         event_subject,
-        &auth.campsite.id,
+        &campsite.id,
         "CampsiteUpdated",
         &campsite_view,
     );

@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::chat::campground::{actor::{ProfileViewBasic, ProfileViewDetailed}, role::RoleViewBasic};
+use crate::chat::campground::{
+    actor::{ProfileViewBasic, ProfileViewDetailed},
+    role::RoleViewBasic,
+};
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,12 +49,6 @@ pub struct MemberBanView {
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GetMemberBansOutput {
-    pub member_bans: Vec<MemberBanView>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ModifyMemberRolesOutput {
     pub members: Vec<String>,
     pub role: RoleViewBasic,
@@ -62,12 +59,3 @@ pub struct ModifyMemberRolesOutput {
 pub struct CampsiteLeftOutput {
     pub id: String,
 }
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetMembersOutput<T>
-    where T: Serialize
-{
-    pub members: Vec<T>,
-}
-

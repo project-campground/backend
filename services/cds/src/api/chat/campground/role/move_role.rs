@@ -10,8 +10,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    api::chat::campground::query::RoleReferenceQuery,
-    database::{DbConnection, campsites::get_roles_from_db, establish_connection},
+    database::{DbConnection, establish_connection},
     expect_permission,
     helpers::{
         api::handle_select_first_error,
@@ -23,9 +22,13 @@ use crate::{
     },
     make_room_for_items,
     realtime::data::ReactiveSubject,
+    types::{
+        campsite::HasCampsiteReference,
+        role::{HasRoleReference, RoleReferenceQuery},
+    },
     views::roles::{ensure_no_higher_role, role_view_basic},
     xrpc::{
-        campsite::CampsiteInfo,
+        auth::Authorization,
         error::{Result, XRPCError},
     },
 };
@@ -39,7 +42,7 @@ pub struct MoveRoleBody {
 #[allow(unused_variables)]
 #[post("/xrpc/chat.campground.role.moveRole?<query..>", data = "<body>")]
 pub async fn move_role<'a>(
-    auth: CampsiteInfo<'a>,
+    auth: Authorization<'a>,
     event_subject: &State<ReactiveSubject>,
     query: RoleReferenceQuery<'a>,
     body: Json<MoveRoleBody>,
@@ -48,60 +51,49 @@ pub async fn move_role<'a>(
 
     let mut conn = establish_connection().unwrap();
 
-    // Make sure the role exists
-    let roles = get_roles_from_db(query.campsite)?;
-
-    let given_role = roles.iter().find(|x| x.id == query.role);
-    if given_role.is_none() {
-        return Err(XRPCError::NotFound);
-    }
-    let given_role = given_role.unwrap();
+    let (campsite, member) = query.campsite_membership(&auth)?;
 
     expect_permission!(
-        PermissionCheck::member(&auth.member)
-            .is_owner(&auth.campsite)
+        PermissionCheck::member(&member)
+            .is_owner(&campsite)
             .skip_if_owner(|permission| permission
                 .fetch_roles()
                 .has_permissions(PermissionFlag::MANAGE_ROLES))?
     );
 
+    let (given_role, roles) = query.all_roles_and_selected()?;
+
     ensure_no_higher_role(
-        auth.member.actor == auth.campsite.owner,
+        member.actor == campsite.owner,
         &mut roles.clone(),
         given_role.priority,
-        auth.member.roles.clone(),
+        &member.roles,
     )?;
 
     let actor_max_priority = roles
         .iter()
-        .filter(|x| auth.member.roles.contains(&Some(x.id)))
+        .filter(|x| member.roles.contains(&Some(x.id)))
         .min_by(|x, y| x.priority.cmp(&y.priority))
         .map_or(i32::MAX, |role| role.priority);
     let role_pos = given_role.priority;
 
-    if auth.campsite.owner != auth.member.actor && actor_max_priority <= *position {
+    if campsite.owner != member.actor && actor_max_priority <= *position {
         return Err(XRPCError::Forbidden(
             "The given position is lower than actor's minimum role position".to_string(),
         ));
     }
 
-    if auth.campsite.owner != auth.member.actor && actor_max_priority <= role_pos {
-        return Err(XRPCError::Forbidden(
-            "The supplied role's position is lower than actor's minimum role position".to_string(),
-        ));
-    }
-
     let updated_roles = conn
         .transaction(|conn| {
-            make_room_for_role(conn, query.campsite, *position)?;
+            make_room_for_role(conn, &campsite.id, *position)?;
 
             let current_date = Utc::now().naive_utc();
 
             diesel::update(role::table)
-                .filter(role::id.eq(query.role))
+                .filter(role::id.eq(given_role.id))
                 .set((
                     // Mandatory
-                    role::updated_by.eq(&auth.actor.did),
+                    role::updated_by.eq(&auth.actor_did),
                     role::updated_at.eq(current_date),
                     // Stuff changed
                     role::priority.eq(*position),
@@ -114,7 +106,7 @@ pub async fn move_role<'a>(
 
     let role_view = role_view_basic(updated_role);
 
-    event_next_campsite(event_subject, &auth.campsite.id, 0, "RoleMoved", &role_view);
+    event_next_campsite(event_subject, &campsite.id, 0, "RoleMoved", &role_view);
 
     return Ok(Json(role_view));
 }
